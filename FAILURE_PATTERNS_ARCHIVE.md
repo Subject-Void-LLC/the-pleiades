@@ -34358,3 +34358,21 @@ advisory. Two advisories remain in imported packages that no code here calls.
 
 **Lesson.** A quiet repository still goes out of date: the scheduled `vulns` job is the only thing that says so, and its
 failure needs a reader. LESSONS 418 holds the list of places the Go release is named.
+
+## 1382. A status daemon test waited a fixed second for faulthandler to write its stacks, so `make pr-check` failed on a branch that does not touch it (a repeat of 211 and 788) (fixed before push)
+
+**Symptom.** 2026-12-16, `make pr-check` on `chore/go-1.27.5` at `6f7e3be1`. `monitor-test` failed in
+`DiagnoseTest.test_a_running_daemon_gives_its_stacks_and_none_says_so`: "most recent call first" was not in the log.
+Run alone it passed three times of three.
+
+**Root cause.** `diagnose` in `tools/monitor/test_daemon.py` sent the daemon SIGUSR1 and slept one second before it read
+the log. On a machine busy with the gate the daemon had not run its handler by then.
+
+**Fix.** The helper waits until the log holds a new stack, for at most ten seconds.
+`test_a_daemon_slow_to_run_its_handler_still_gives_its_stacks` stops the daemon for two seconds and fails with the old
+wait, so it needs no load to show the bug.
+
+**Searched.** By "fixed sleep", "fixed wait", "monitor-test" and "test_daemon": 211 and 788 are the class.
+
+**Lesson.** Wait for the thing, with a bound, never for a length of time. A pause of the process (SIGSTOP, then SIGCONT)
+reproduces such a race without loading the machine.

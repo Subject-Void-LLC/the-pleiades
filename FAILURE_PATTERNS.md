@@ -1385,6 +1385,7 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 1379. A facts baseline taken before a release reads every new stable fact key as `added`, so the first gather after the upgrade reports drift (exit 3) on every device that gains one (open; documented in changelog notes; no fix built)
 1380. `tests/mac/.env`, `tests/bsd/.env` and `tests/win/.env` are missing from the main clone, so every `make pr-check` on 2026-11-22 recorded its Mac, FreeBSD and Windows legs as not run and still passed (open; needs the owner)
 1381. `main` was built with Go 1.27.4 after Go 1.27.5 shipped its security fixes, so govulncheck traced six called advisories, GO-2026-7037 among them, reachable before sign-in (a repeat in kind of 938 and 552) (fixed)
+1382. A status daemon test waited a fixed second for faulthandler to write its stacks, so `make pr-check` failed on a branch that does not touch it (a repeat of 211 and 788) (fixed before push)
 
 Each line above is a failure pattern's title only. Full Symptom / Root cause / Fix / Lesson detail lives in [`FAILURE_PATTERNS_ARCHIVE.md`](FAILURE_PATTERNS_ARCHIVE.md), same entry numbers. Scan the index above before debugging anything new; open the matching archive entry only if a title looks relevant.
 

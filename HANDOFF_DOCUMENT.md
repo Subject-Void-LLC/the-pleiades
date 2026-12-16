@@ -12,6 +12,8 @@ handoff are all merged (#228 to #231).**
 
 - Go 1.27.5 and `golang.org/x/net` v0.64.0: `govulncheck ./...` traces no called advisory, where `main` had six
   (FAILURE_PATTERNS 1381). The build and the external Collection scaffold's tests pass on it.
+- The status daemon's `diagnose` test helper waits for the stacks it asked for instead of one second
+  (FAILURE_PATTERNS 1382).
 
 ### Blocker
 
@@ -34,4 +36,4 @@ handoff are all merged (#228 to #231).**
 ### Files changed
 
 - `go.mod`, `go.sum`, `Dockerfile.controller`, `Dockerfile.runner`, `internal/forge/externalscaffold`, the external
-  Collection guide and example, the VirtualBox lab's Go downloads, and changelog fragments.
+  Collection guide and example, the VirtualBox lab's Go downloads, changelog fragments, and `tools/monitor/test_daemon.py`.

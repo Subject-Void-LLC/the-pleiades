@@ -504,6 +504,9 @@ def stop_daemon(d: str) -> None:
             time.sleep(0.1)
 
 
+# STACKS is in the first line faulthandler writes of a thread's stack.
+STACKS = "most recent call first"
+
 # Child is what diagnose shows of one process a test started: (what it was,
 # its exit status or None while it runs, its stdout, its stderr).
 Child = Tuple[str, Optional[int], str, str]
@@ -539,8 +542,14 @@ def diagnose(d: str, *children: Child) -> str:
     if isinstance(pid, int) and pid > 1 and runs_daemon(pid):
         usr1 = getattr(__import__("signal"), "SIGUSR1", None)
         if usr1 is not None:
+            seen = daemon_log(d).count(STACKS)
             os.kill(pid, usr1)
-            time.sleep(1.0)  # faulthandler writes the stacks from the daemon's own signal handler
+            # faulthandler writes the stacks from the daemon's own signal
+            # handler, which a busy machine can take more than a second to run.
+            deadline = time.monotonic() + 10
+            while daemon_log(d).count(STACKS) == seen and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.2)  # the rest of the stacks, after their first line
         lines.append("pid %d still runs monitor.py daemon; its thread stacks are in the log below" % pid)
     elif isinstance(pid, int):
         lines.append("pid %d does not run monitor.py daemon now (it exited, or never was one)" % pid)
@@ -974,6 +983,25 @@ class FingerprintTest(unittest.TestCase):
 class DiagnoseTest(unittest.TestCase):
     """A daemon that fails to start or answer explains itself in the failure message."""
 
+    def test_a_daemon_slow_to_run_its_handler_still_gives_its_stacks(self) -> None:
+        """A daemon the machine gives no time to for two seconds, as under a
+        gate's load, still has its stacks in what diagnose shows: a fixed wait
+        of one second once read the log before they were written."""
+        import signal
+        import threading
+        with tempfile.TemporaryDirectory() as d:
+            proc, _ = start_copy(HERE, d)
+            resume = threading.Timer(2.0, proc.send_signal, (signal.SIGCONT,))
+            try:
+                proc.send_signal(signal.SIGSTOP)
+                resume.start()
+                why = diagnose(d, ("daemon", proc.poll(), "", ""))
+            finally:
+                resume.join()
+                proc.terminate()
+                proc.wait(10)
+            self.assertIn(STACKS, why)
+
     def test_a_running_daemon_gives_its_stacks_and_none_says_so(self) -> None:
         """For a daemon still running, diagnose names its pid as running and the
         log it shows holds every thread's stack and the start-up trace; with no
@@ -990,7 +1018,7 @@ class DiagnoseTest(unittest.TestCase):
             self.assertIn("pid %d still runs monitor.py daemon" % proc.pid, why)
             self.assertIn("statusd: start-up", why)
             self.assertIn("binding 127.0.0.1:0", why)
-            self.assertIn("most recent call first", why)
+            self.assertIn(STACKS, why)
         with tempfile.TemporaryDirectory() as d:
             why = diagnose(d, ("ensure", 1, "", "statusd: the daemon did not start"))
             self.assertIn("ensure: exit status 1", why)
