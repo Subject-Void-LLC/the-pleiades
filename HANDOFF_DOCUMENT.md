@@ -15,7 +15,7 @@ handoff are all merged (#228 to #231).**
 - The status daemon's `diagnose` test helper waits for the stacks it asked for instead of one second
   (FAILURE_PATTERNS 1382).
 - `golang.org/x/crypto` is held at v0.58.0 by a replace in `go.mod`, the last version with DSA keys, which a device's
-  legacy flags may still allow (FAILURE_PATTERNS 1383).
+  legacy flags may still allow (FAILURE_PATTERNS 1383). A scaffolded external Collection carries the same hold (1384).
 
 ### Blocker
 

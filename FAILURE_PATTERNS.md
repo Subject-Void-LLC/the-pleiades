@@ -1387,6 +1387,7 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 1381. `main` was built with Go 1.27.4 after Go 1.27.5 shipped its security fixes, so govulncheck traced six called advisories, GO-2026-7037 among them, reachable before sign-in (a repeat in kind of 938 and 552) (fixed)
 1382. A status daemon test waited a fixed second for faulthandler to write its stacks, so `make pr-check` failed on a branch that does not touch it (a repeat of 211 and 788) (fixed before push)
 1383. The x/net v0.64.0 security upgrade brought x/crypto v0.60.0, which has no DSA keys, so a device its record allows a DSA key for could no longer be reached (fixed before push)
+1384. The x/crypto hold stopped at this module, so a scaffolded external Collection asked for the newer version: its offline build failed in CI, and passed here on a full module cache (a consequence of 1383) (fixed before the pull request)
 
 Each line above is a failure pattern's title only. Full Symptom / Root cause / Fix / Lesson detail lives in [`FAILURE_PATTERNS_ARCHIVE.md`](FAILURE_PATTERNS_ARCHIVE.md), same entry numbers. Scan the index above before debugging anything new; open the matching archive entry only if a title looks relevant.
 

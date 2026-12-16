@@ -107,12 +107,16 @@ afterward.
 `--dir` names another, holding a program that builds with `go mod tidy` and `go build`:
 `main.go`, the method with a working read-only body (it runs `uname -a` on the target and
 records the output), a test that runs the program's own `describe`, a README with the
-build and install steps, and a `go.mod` holding only a `module` line, a `go` line and a
-`toolchain` line naming the Go release The Pleiades itself is built with. It
+build and install steps, and a `go.mod` holding only a `module` line, a `go` line, a
+`toolchain` line naming the Go release The Pleiades itself is built with, and a `replace` that
+holds `golang.org/x/crypto` at the version The Pleiades uses, the last one with the DSA keys an
+old device may have. Go does not take a `replace` from a module it imports, so a program whose
+`go.mod` lacks that line is built on a newer version and cannot reach a device that has only a
+DSA key. It
 names no version of The Pleiades, because the right one is a version the `go` command works
 out itself: `go mod tidy` resolves it through the module proxy and records its checksum.
 The README also gives the offline route, a `replace` pointing at a local checkout, as a
-step you take on purpose, since a `replace` is not checked against anything. The
+step you take on purpose, since a `replace` to a local path is not checked against anything. The
 `go.mod` makes the program a module of its own, so one scaffolded inside another
 checkout stays out of that checkout's `./...`; `--no-go-mod` leaves it out, for a program
 meant to join a module of yours. Nothing in this repository needs wiring afterward.

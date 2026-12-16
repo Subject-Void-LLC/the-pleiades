@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,18 +28,26 @@ func goModOf(t *testing.T, cfg externalscaffold.Config) (string, bool) {
 	return "", false
 }
 
-// TestGoMod_IsAModuleAGoLineAndAToolchainAndNothingElse covers the
-// generated go.mod: no require, whose right version only the go command can
-// compute, and no replace, which nothing verifies. --no-go-mod
+// TestGoMod_HoldsNoRequireAndNoLocalReplace covers the generated go.mod: a
+// module, a go line, a toolchain and the x/crypto hold. There is no require,
+// whose right version only the go command can compute, and no replace to a
+// local path, which nothing verifies. --no-go-mod
 // (Config.NoGoMod) writes none, for a program that should join a module of
 // the author's own.
-func TestGoMod_IsAModuleAGoLineAndAToolchainAndNothingElse(t *testing.T) {
+func TestGoMod_HoldsNoRequireAndNoLocalReplace(t *testing.T) {
 	got, ok := goModOf(t, externalscaffold.Config{Name: "acme.motd.read"})
 	if !ok {
 		t.Fatal("Generate wrote no go.mod")
 	}
-	if want := "module acme-motd-read\n\ngo 1.27.0\n\ntoolchain go1.27.5\n"; got != want {
-		t.Errorf("go.mod = %q, want exactly %q", got, want)
+	var lines []string
+	for _, line := range strings.Split(got, "\n") {
+		if line != "" && !strings.HasPrefix(line, "//") {
+			lines = append(lines, line)
+		}
+	}
+	want := []string{"module acme-motd-read", "go 1.27.0", "toolchain go1.27.5", "replace golang.org/x/crypto => golang.org/x/crypto v0.58.0"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("go.mod's lines = %q, want exactly %q", lines, want)
 	}
 	if _, ok := goModOf(t, externalscaffold.Config{Name: "acme.motd.read", NoGoMod: true}); ok {
 		t.Error("NoGoMod still wrote a go.mod")
@@ -73,6 +82,31 @@ func TestGoMod_TheToolchainIsThisModules(t *testing.T) {
 	got, _ := goModOf(t, externalscaffold.Config{Name: "acme.motd.read"})
 	if want := "\ntoolchain " + moduleToolchain(t) + "\n"; !strings.Contains(got, want) {
 		t.Errorf("the generated go.mod says %q; The Pleiades's own toolchain line is %q", got, strings.TrimSpace(want))
+	}
+}
+
+// TestGoMod_TheCryptoHoldIsThisModules keeps the generated replace equal to
+// The Pleiades's own, in both directions: Go ignores a replace in a module it
+// imports, so a program that did not carry the hold would be built on another
+// x/crypto than The Pleiades, and one that kept it after The Pleiades let go
+// would stay on an old one.
+func TestGoMod_TheCryptoHoldIsThisModules(t *testing.T) {
+	ours, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds := func(mod string) []string {
+		var found []string
+		for _, line := range strings.Split(mod, "\n") {
+			if strings.HasPrefix(line, "replace ") {
+				found = append(found, line)
+			}
+		}
+		return found
+	}
+	got, _ := goModOf(t, externalscaffold.Config{Name: "acme.motd.read"})
+	if want := holds(string(ours)); !slices.Equal(holds(got), want) {
+		t.Errorf("the generated go.mod replaces %q; The Pleiades's own replaces %q", holds(got), want)
 	}
 }
 

@@ -34390,10 +34390,27 @@ GO-2026-7051 and GO-2026-7052, requires v0.60.0. `ssh_allow_legacy_host_keys` an
 packages whose files a branch changes, and `go.mod` is in none, so it did not run the four packages that broke.
 
 **Fix.** `go.mod` replaces x/crypto with v0.58.0, the last version with DSA. govulncheck traces no called advisory with
-it. A replace does not reach a program that imports this module, so an external Collection built on a newer x/crypto
-still cannot reach a DSA-only device.
+it. A replace does not reach a program that imports this module; 1384 is what that broke.
 
 **Searched.** By "DSA", "x/crypto" and "dependency": 999 is a compile break from the same library; none lost a feature.
 
 **Lesson.** A required module's upgrade brings its own requirements. Diff every version that moved, and run the tests of
 the packages that import each one, before calling an upgrade security-only.
+
+## 1384. The x/crypto hold stopped at this module, so a scaffolded external Collection asked for the newer version: its offline build failed in CI, and passed here on a full module cache (a consequence of 1383) (fixed before the pull request)
+
+**Symptom.** 2026-12-16, `make branch-containers` at `6cd7b1fa`. `TestCLI_AScriptRunsThroughTheLoader` failed twice:
+the README's offline `go mod tidy` wanted `golang.org/x/crypto v0.60.0`, "module lookup disabled by GOPROXY=off".
+
+**Root cause.** Go ignores a replace in a module it imports. A scaffolded program requires The Pleiades, so it saw
+x/net's requirement of v0.60.0 and not the hold. CI's cache held only v0.58.0. The same tests passed here because the
+first version of the branch had downloaded v0.60.0. Online, the program would have built, on a library without DSA.
+
+**Fix.** The scaffold's `go.mod` carries the hold (`cryptoHold`), and `TestGoMod_TheCryptoHoldIsThisModules` keeps it
+equal to this module's replaces, so it goes when the hold goes. Checked with an empty module cache filled by
+`go mod download` alone.
+
+**Searched.** By "replace", "GOPROXY" and "module cache": 545 is about the cache's restore; none is this.
+
+**Lesson.** A replace changes this module's build and nobody else's. When one is added, look at everything that imports
+the module, and test an offline path with a cache that holds only what a fresh checkout downloads.
