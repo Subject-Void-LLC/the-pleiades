@@ -36,6 +36,7 @@ const (
 	DockerSocket    = "docker socket"
 	Gosec           = "gosec"
 	IPv6Loopback    = "ipv6-loopback"
+	JQ              = "jq"
 	Landlock        = "landlock"
 	LandlockScoping = "landlock-scoping"
 	Linux           = "linux"
@@ -59,7 +60,7 @@ const All = "all"
 
 // Names lists every known need, the registry Env is checked against.
 var Names = []string{
-	CMLController, Docker, DockerDesktop, DockerSocket, Gosec, IPv6Loopback, Landlock,
+	CMLController, Docker, DockerDesktop, DockerSocket, Gosec, IPv6Loopback, JQ, Landlock,
 	LandlockScoping, Linux, LocalStack, Memory, NonRoot, OpenFiles, POSIXModes,
 	PosixShell, PostgresClient, PTY, RefusingPort, Symlinks, Timeout, Toybox, Userns,
 }
