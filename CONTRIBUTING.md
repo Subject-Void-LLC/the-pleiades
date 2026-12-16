@@ -161,12 +161,15 @@ run fetches each file once. A file that is neither cached nor fetchable skips as
 by name, and a name no test uses (a typo) fails the run at its first `Require`; a new need's
 name goes in `internal/testsupport/need`'s `Names`.
 
-The `containers` job restores its images from a cache and only pulls on a miss. A
-maintainer can set a read-only `DOCKERHUB_TOKEN` (and `DOCKERHUB_USERNAME`) secret to
-raise Docker Hub's pull limit; a pull request from a fork runs without it. No job runs
+The jobs that start containers get their images through `.github/actions/test-images`:
+from a cache when it has them, and otherwise from Google's public copy of Docker Hub
+(`mirror.gcr.io`), then Docker Hub itself. A maintainer can set a read-only
+`DOCKERHUB_TOKEN` (and `DOCKERHUB_USERNAME`) secret to raise Docker Hub's pull limit; a
+pull request from a fork runs without it. No job runs
 LocalStack: it needs an auth token the hosted jobs do not carry, so the AWS tests that
-need it skip there as `needs localstack`, the `coverage` job names their floors as
-unchecked rather than failing them, and a developer with a token runs them with `make ci`.
+need it skip there as `needs localstack`, the `coverage` job holds their packages to the
+lower floors `coverage-floor.json` lists under `without`, and a developer with a token
+runs them with `make ci`.
 
 ### Coverage
 

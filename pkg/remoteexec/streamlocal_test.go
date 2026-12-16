@@ -138,3 +138,35 @@ func TestDialUnix_ACanceledOpenTaintsTheLogin(t *testing.T) {
 		t.Fatalf("%d logins, want 2: the cut-off open's login replaced", got)
 	}
 }
+
+// TestAwaitOpen_ACancellationWinsOverAFinishedOpen hands awaitOpen an open
+// that has finished and a context that has ended, a hundred times. select
+// picks between two ready cases at random, so a canceled caller was now and
+// then handed a live channel and no error (the nightly run of 2026-12-10).
+// Each channel must come back closed, and the login tainted.
+func TestAwaitOpen_ACancellationWinsOverAFinishedOpen(t *testing.T) {
+	srv := startPoolServer(t)
+	r := New(Options{InsecureSkipHostKeyVerify: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := range 100 {
+		p := NewPool(0)
+		conn, err := p.Connect(context.Background(), r, "box", target(srv), PasswordAuth(srv.Username, srv.Password))
+		if err != nil {
+			t.Fatal(err)
+		}
+		near, far := net.Pipe()
+		done := make(chan openedChannel, 1)
+		done <- openedChannel{conn: near}
+		ch, err := conn.awaitOpen(ctx, done, "/run/x.sock", describeChannelRefusal)
+		if ch != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("open %d: channel %v, error %v; want no channel and context.Canceled", i, ch != nil, err)
+		}
+		if _, err := far.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Fatalf("open %d: the abandoned channel was left open (%v)", i, err)
+		}
+		_ = conn.Close()
+		waitFor(t, "the tainted login to close", func() bool { return srv.Live() == 0 })
+		_ = p.Close()
+	}
+}

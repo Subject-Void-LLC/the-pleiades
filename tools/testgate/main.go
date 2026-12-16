@@ -365,16 +365,7 @@ func run(o options) (err error) {
 		// Their own heading, because they were never asked twice. Saying
 		// they failed again would be the gate reporting a check it did not
 		// perform, which is worse than having no isolation pass at all.
-		fmt.Fprintf(os.Stderr, "\ntestgate: %d failure(s) were NOT re-run, because more than %d distinct tests failed:\n\n", len(notRun), flakegate.MaxIsolationRetries)
-		for _, f := range notRun {
-			if f.Test == "" {
-				fmt.Fprintf(os.Stderr, "  %s: %s\n", f.Package, f.Kind)
-				continue
-			}
-			fmt.Fprintf(os.Stderr, "  %s: %s\n", f.Package, f.Test)
-		}
-		fmt.Fprintln(os.Stderr, "\nThat many failures at once is a change that broke something, not a busy machine. "+
-			"If you believe otherwise, re-run one of them alone and see.")
+		printTooMany(events, notRun)
 		return fmt.Errorf("%d failure(s), too many to re-run in isolation", len(notRun))
 	}
 

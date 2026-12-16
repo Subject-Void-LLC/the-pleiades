@@ -63,16 +63,23 @@ func (c *Conn) openForwarded(ctx context.Context, network, address string, descr
 	// ssh.Client.Dial takes no context, so the open runs in a goroutine and
 	// a cancellation abandons it. The buffered channel lets that goroutine
 	// finish and close what it opened even when nobody is waiting.
-	type opened struct {
-		conn net.Conn
-		err  error
-	}
-	done := make(chan opened, 1)
+	done := make(chan openedChannel, 1)
 	go func() {
 		conn, err := c.client.Dial(network, address)
-		done <- opened{conn: conn, err: err}
+		done <- openedChannel{conn: conn, err: err}
 	}()
+	return c.awaitOpen(ctx, done, address, describe)
+}
 
+// openedChannel is what a channel open ended in.
+type openedChannel struct {
+	conn net.Conn
+	err  error
+}
+
+// awaitOpen waits for the open that reports on done, or for ctx to end, which
+// wins when both have happened.
+func (c *Conn) awaitOpen(ctx context.Context, done <-chan openedChannel, address string, describe func(error) error) (net.Conn, error) {
 	select {
 	case <-ctx.Done():
 		// The open may or may not have reached the far side, so a borrowed
@@ -85,6 +92,15 @@ func (c *Conn) openForwarded(ctx context.Context, network, address string, descr
 		}()
 		return nil, fmt.Errorf("remoteexec: open a channel to %s on %s: %w", address, c.addr, ctx.Err())
 	case r := <-done:
+		// Both cases can be ready at once, and select then picks either, so a
+		// caller that had already given up could be handed an open channel.
+		if ctx.Err() != nil {
+			c.taint()
+			if r.conn != nil {
+				_ = r.conn.Close()
+			}
+			return nil, fmt.Errorf("remoteexec: open a channel to %s on %s: %w", address, c.addr, ctx.Err())
+		}
 		if r.err != nil {
 			return nil, fmt.Errorf("remoteexec: open a channel to %s on %s: %w", address, c.addr, describe(r.err))
 		}

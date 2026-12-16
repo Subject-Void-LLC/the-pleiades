@@ -12,7 +12,9 @@
 // variable whose name ends in "Image", and a composite literal's Image
 // field, in any Go file of the named packages. internal/testsupport is
 // always included, because its helpers (StartNATS, StartSSHD, ...) start
-// its pinned images for packages that never name one. Images this
+// its pinned images for packages that never name one, testcontainers' own
+// reaper among them. A Dockerfile under a package's testdata adds the images
+// it builds from. Images this
 // repository builds itself (pleiades/...) are left out: there is nothing
 // to pull. An image no test can start without a token the environment lacks
 // (LocalStack's, without LOCALSTACK_AUTH_TOKEN) is left out, and said so on

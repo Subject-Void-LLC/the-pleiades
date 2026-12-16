@@ -22,5 +22,5 @@ func TestStore_EditsOfOneProjectNeverInterleave_SQLite(t *testing.T) {
 		t.Fatalf("OpenEmbedded() error = %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	rowlocktest.ProjectEditsNeverInterleave(t, client, project.NewEntStore(client, project.SourcePolicy{}), secretSourceURL)
+	rowlocktest.ProjectEditsNeverInterleave(t, nil, client, project.NewEntStore(client, project.SourcePolicy{}), secretSourceURL)
 }

@@ -1,0 +1,104 @@
+name: Fetch the test images
+description: >-
+  The container images one shard's tests start, from the cache when it has
+  them and otherwise from a registry, so a test never pulls one itself.
+
+# The containers, branch-containers and nightly jobs all come through here.
+#
+# Docker Hub refused every pull three jobs made on 2026-12-16 ("too many
+# failed login attempts", "incorrect username or password") with no login of
+# ours configured: a hosted runner shares its address, and may carry a login
+# of its own. Three things here keep one registry's trouble from failing a
+# run: any login the runner came with is dropped, ours replaces it when the
+# token is present, and the engine asks Google's public copy of Docker Hub
+# first and Docker Hub itself for whatever that copy lacks.
+inputs:
+  shard:
+    description: Which shard's images, as k/n.
+    required: true
+  cache:
+    description: >-
+      "true" restores the images from the cache and saves them on a miss.
+      nightly sets "false": every image at once is more than the cache keeps.
+    default: "true"
+  hub-username:
+    description: Docker Hub account, empty for none.
+    default: ""
+  hub-token:
+    description: >-
+      That account's read-only token. Optional: a fork's pull request has no
+      secrets.
+    default: ""
+runs:
+  using: composite
+  steps:
+    # registry-mirrors is one of the settings the engine rereads on a reload.
+    # It applies to docker.io alone, and a digest is checked whoever serves it.
+    - name: Ask the Docker Hub mirror first
+      shell: bash
+      run: |
+        conf=/etc/docker/daemon.json
+        [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" > "$RUNNER_TEMP/daemon.json"
+        sudo cp "$RUNNER_TEMP/daemon.json" "$conf"
+        sudo systemctl reload docker
+        docker info --format 'mirrors: {{.RegistryConfig.Mirrors}}'
+    # A refused login is reported and not fatal: the mirror and anonymous
+    # pulls remain, and the pull step below is what decides.
+    - name: Log in to Docker Hub
+      shell: bash
+      env:
+        USERNAME: ${{ inputs.hub-username }}
+        TOKEN: ${{ inputs.hub-token }}
+      run: |
+        docker logout > /dev/null 2>&1 || true
+        if [ -z "$TOKEN" ]; then
+          echo "no Docker Hub token; pulling anonymously"
+        elif ! echo "$TOKEN" | docker login --username "$USERNAME" --password-stdin; then
+          docker logout > /dev/null 2>&1 || true
+          echo "::warning::Docker Hub refused the configured login; pulling anonymously"
+        fi
+    # The images this shard's packages start, read from their source
+    # (tools/testimages) and cached under a key made from that list, so a
+    # changed pin is a new cache entry and an unchanged one is not pulled.
+    - name: List this shard's images
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt
+    - name: Wait for the disk to be freed
+      shell: bash
+      run: |
+        for _ in $(seq 600); do
+          if [ -f "$RUNNER_TEMP/disk-freed" ]; then df -h / | tail -1; exit 0; fi
+          sleep 1
+        done
+        echo "freeing the disk did not finish within ten minutes" >&2
+        exit 1
+    - name: Restore cached images
+      id: images
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .ci/images.tar
+        key: test-images-${{ hashFiles('.ci/images.txt') }}
+    - name: Load cached images
+      if: steps.images.outputs.cache-hit == 'true'
+      shell: bash
+      run: docker load --input .ci/images.tar
+    - name: Pull images
+      if: steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt PULL=-pull
+    - name: Write the image cache
+      if: inputs.cache == 'true' && steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      run: xargs docker save --output .ci/images.tar < .ci/images.txt
+    - name: Save the image cache
+      if: inputs.cache == 'true' && steps.images.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .ci/images.tar
+        key: test-images-${{ hashFiles('.ci/images.txt') }}

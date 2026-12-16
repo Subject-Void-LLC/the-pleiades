@@ -28,8 +28,9 @@ const cleanSourceURL = "https://git.example.invalid/team/clean.git"
 // keeps the stored URL, held at its write, and a URL fix to a clean URL. It
 // fails t unless the fix waits for the rename's lock and the project ends with
 // the rename's name and the clean URL. client must be the one store writes
-// through, opened on a database whose writers wait for each other.
-func ProjectEditsNeverInterleave(t *testing.T, client *ent.Client, store project.Store, legacyURL string) {
+// through, opened on a database whose writers wait for each other; waiting is
+// SecondFoldWaits's.
+func ProjectEditsNeverInterleave(t *testing.T, waiting Waiting, client *ent.Client, store project.Store, legacyURL string) {
 	t.Helper()
 	ctx := context.Background()
 	org := client.Organization.Create().SetName("acme").SaveX(ctx)
@@ -66,7 +67,7 @@ func ProjectEditsNeverInterleave(t *testing.T, client *ent.Client, store project
 		})
 	})
 
-	SecondFoldWaits(t,
+	SecondFoldWaits(t, waiting,
 		func(onFold func()) error {
 			renamePause.Store(&onFold)
 			renamed := stored

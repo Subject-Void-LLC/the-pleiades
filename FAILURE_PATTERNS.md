@@ -485,7 +485,7 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 480. The test SSH server's forward dialed with no bound, and Close waited for it (a repeat of 339 and 444) (fixed)
 481. A Debian sshd fixture's mapped port never answered while sshd said it was listening (a repeat of 470 and 471) (fixed; 470's cause, found 2026-11-06)
 482. A test of a package pkg/external reaches imported internal/testsupport, putting testcontainers-go into every external author's go.sum (fixed)
-483. testcontainers' reaper container never became ready within its 60 s wait on a CI containers shard (open; its local sightings are 470's cause, found 2026-11-06; the CI one is not)
+483. testcontainers' reaper container never became ready within its 60 s wait on a CI containers shard (CI's half fixed by 1385, 2026-12-16; its local sightings are 470's cause, found 2026-11-06; the CI one is not)
 484. A Cargo.toml nested a megabyte deep ended the process: go-toml recurses with no limit (a repeat of 62) (fixed)
 485. Lockfile readers matched keys regardless of case, so a "Resolved" replaced the source npm fetches from (a repeat of 325) (fixed)
 486. The build-file reader saw less than a build does: heredocs at any "<<", one ARG scope, merge keys and aliases unfollowed, duplicate keys kept (a repeat of 473 and 332) (fixed)
@@ -1388,6 +1388,10 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 1382. A status daemon test waited a fixed second for faulthandler to write its stacks, so `make pr-check` failed on a branch that does not touch it (a repeat of 211 and 788) (fixed before push)
 1383. The x/net v0.64.0 security upgrade brought x/crypto v0.60.0, which has no DSA keys, so a device its record allows a DSA key for could no longer be reached (fixed before push)
 1384. The x/crypto hold stopped at this module, so a scaffolded external Collection asked for the newer version: its offline build failed in CI, and passed here on a full module cache (a consequence of 1383) (fixed before the pull request)
+1385. Docker Hub refused GitHub's runners, and one refused image read as 118 broken tests (fixed)
+1386. A canceled open of a forwarded channel sometimes returned the open channel and no error (fixed)
+1387. The row-lock scenario passed without proving the lock when the second update started slowly (fixed)
+1388. One skipped test excused a package from its coverage floor (fixed)
 
 Each line above is a failure pattern's title only. Full Symptom / Root cause / Fix / Lesson detail lives in [`FAILURE_PATTERNS_ARCHIVE.md`](FAILURE_PATTERNS_ARCHIVE.md), same entry numbers. Scan the index above before debugging anything new; open the matching archive entry only if a title looks relevant.
 

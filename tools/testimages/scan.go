@@ -1,10 +1,13 @@
-// Finding image references in Go source.
+// Finding image references in Go source and in the Dockerfiles tests build.
 package main
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/imagepin"
 )
 
 // imageRef is the shape of a pullable reference: a name, then a tag, a
@@ -51,7 +56,44 @@ func scanDir(dir string) ([]string, error) {
 		}
 		refs = append(refs, scanFile(file)...)
 	}
-	return refs, nil
+	bases, err := scanDockerfiles(filepath.Join(dir, "testdata"))
+	if err != nil {
+		return nil, err
+	}
+	return append(refs, bases...), nil
+}
+
+// scanDockerfiles returns the images every Dockerfile under root builds from.
+// A test that builds one needs its bases as much as an image it starts, and
+// the engine uses a base it already holds. An absent root has none.
+func scanDockerfiles(root string) ([]string, error) {
+	var refs []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if path == root && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "Dockerfile") {
+			return nil
+		}
+		content, err := os.ReadFile(path) // #nosec G304 G122 -- a file under this repository's own testdata
+		if err != nil {
+			return err
+		}
+		found, err := imagepin.Extract(imagepin.KindDockerfile, content)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		for _, ref := range found {
+			if ref.Unresolvable == "" && isPullable(ref.Text) {
+				refs = append(refs, ref.Text)
+			}
+		}
+		return nil
+	})
+	return refs, err
 }
 
 // scanFile returns the image references one file names: the value of a
@@ -92,19 +134,24 @@ func pullable(expr ast.Expr) (string, bool) {
 		return "", false
 	}
 	ref, err := strconv.Unquote(lit.Value)
-	if err != nil || !imageRef.MatchString(ref) || !strings.ContainsAny(ref, ":@") {
+	if err != nil || !isPullable(ref) {
 		return "", false
 	}
+	return ref, true
+}
+
+// isPullable reports whether ref is a reference a registry can serve.
+func isPullable(ref string) bool {
+	if !imageRef.MatchString(ref) || !strings.ContainsAny(ref, ":@") {
+		return false
+	}
 	if strings.HasPrefix(ref, "pleiades/") || isContentAddress(ref) {
-		return "", false
+		return false
 	}
 	// A name with no letter is not an image, whatever its shape: "65532:65532"
 	// is a uid:gid pair (tests/e2e's packagingImageUID), and CI's pull step
 	// asked Docker Hub for a repository called 65532.
-	if !strings.ContainsFunc(repository(ref), unicode.IsLetter) {
-		return "", false
-	}
-	return ref, true
+	return strings.ContainsFunc(repository(ref), unicode.IsLetter)
 }
 
 // repository is ref without its digest or tag. A tag follows the last

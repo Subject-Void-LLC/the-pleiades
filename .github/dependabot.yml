@@ -1,0 +1,19 @@
+# Dependabot opens one pull request a month that moves the pinned GitHub
+# actions, in .github/workflows and .github/actions, to their current
+# releases. Each action is pinned by commit, so without this nothing says one
+# has fallen behind. Go modules are not listed: go.mod is upgraded by hand,
+# since golang.org/x/crypto is held back on purpose.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

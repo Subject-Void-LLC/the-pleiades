@@ -5,6 +5,8 @@ package main
 import (
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -67,7 +69,7 @@ func TestImagesOf_ReadsThisRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"nats:2.14.4-alpine", "lscr.io/linuxserver/openssh-server:version-10.3_p1-r0"} {
+	for _, want := range []string{"nats:2.14.4-alpine", "testcontainers/ryuk:0.14.0", "lscr.io/linuxserver/openssh-server:version-10.3_p1-r0"} {
 		if !slices.Contains(images, want) {
 			t.Errorf("images = %v, want %s among them", images, want)
 		}
@@ -76,5 +78,37 @@ func TestImagesOf_ReadsThisRepository(t *testing.T) {
 		if !imageRef.MatchString(image) {
 			t.Errorf("%q is not a pullable reference", image)
 		}
+	}
+}
+
+// TestScanDir_ReadsTheBasesOfItsDockerfiles builds a package directory with a
+// Dockerfile under testdata and proves each image it builds from is listed,
+// an ARG's default included, while a stage, scratch, a locally built image
+// and a Dockerfile outside testdata are not. A test that builds one otherwise
+// asks the registry for its base in the middle of the run.
+func TestScanDir_ReadsTheBasesOfItsDockerfiles(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"x.go": "package x\n",
+		"testdata/sshd/Dockerfile": "ARG BASE=debian:bookworm-slim\nFROM ${BASE} AS build\nFROM build\n" +
+			"FROM scratch\nFROM pleiades/runner:dev\nFROM alpine:3.22.8\n",
+		"testdata/notes.txt": "FROM busybox:1.36\n",
+		"Dockerfile":         "FROM nginx:1.28.1-alpine\n",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := scanDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{"alpine:3.22.8", "debian:bookworm-slim"}; !slices.Equal(got, want) {
+		t.Errorf("scanDir = %v, want %v", got, want)
 	}
 }

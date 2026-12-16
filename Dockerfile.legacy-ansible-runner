@@ -14,7 +14,8 @@
 # captured testdata fixtures) were verified against, per this repository's
 # own "every image/dependency is pinned to an exact version, never
 # latest" rule (internal/testsupport/images.go's own stated rationale).
-FROM python:3.12-alpine3.20
+# The digest is the multi-platform index's, read from Docker Hub on 2026-12-16.
+FROM python:3.12-alpine3.20@sha256:25849f9599e06dfe4d11b552e06f5ac4cc2ad342054eb81f7877e611f6f87c66
 
 # openssh-client: ansible-core's default "ssh" connection plugin shells
 # out to the system ssh binary; a bare python:3.12-alpine image does not

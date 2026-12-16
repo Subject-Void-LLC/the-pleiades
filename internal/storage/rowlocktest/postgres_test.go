@@ -52,8 +52,10 @@ func TestMain(m *testing.M) {
 
 // openPostgres opens a migrated database of the test's own on the package's
 // container, the path the Controller takes (ent.OpenDatabase), so a test run
-// twice (go test -count=2) or beside another finds nothing of theirs.
-func openPostgres(t *testing.T) *ent.Client {
+// twice (go test -count=2) or beside another finds nothing of theirs. The
+// second result asks the server whether a statement in that database is
+// waiting for a lock.
+func openPostgres(t *testing.T) (*ent.Client, rowlocktest.Waiting) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping the postgres backend in short mode")
@@ -97,14 +99,24 @@ func openPostgres(t *testing.T) *ent.Client {
 		t.Fatalf("OpenDatabase() = %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	return client
+	watch, err := sql.Open("postgres", dsn.String())
+	if err != nil {
+		t.Fatalf("opening the watching connection: %v", err)
+	}
+	t.Cleanup(func() { _ = watch.Close() })
+	return client, func() (bool, error) {
+		var waiting int
+		err := watch.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		return waiting > 0, err
+	}
 }
 
 // TestInventoryUpdatesNeverInterleave_PostgreSQL holds a rename inside its
 // fold while a second update removes a device, and requires the second to
 // fold over the rename, so the result keeps both changes.
 func TestInventoryUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
-	client := openPostgres(t)
+	client, waiting := openPostgres(t)
 	ctx := context.Background()
 	store := inventory.NewEntSetStore(client)
 	org := client.Organization.Create().SetName("acme").SaveX(ctx).ID
@@ -116,7 +128,7 @@ func TestInventoryUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
 	}
 
 	var sawName string
-	rowlocktest.SecondFoldWaits(t,
+	rowlocktest.SecondFoldWaits(t, waiting,
 		func(onFold func()) error {
 			_, err := store.UpdateWith(ctx, created.ID, func(s inventory.Set) (inventory.Set, error) {
 				onFold()
@@ -151,7 +163,7 @@ func TestInventoryUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
 // inside its fold while a second update raises the level, and requires the
 // second to fold over the new title, so both changes land.
 func TestAnnouncementUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
-	client := openPostgres(t)
+	client, waiting := openPostgres(t)
 	ctx := context.Background()
 	store := announce.NewEntStore(client)
 	created, err := store.Create(ctx, announce.Announcement{Title: "Freeze", Body: "No dispatches.", Author: "alice"})
@@ -160,7 +172,7 @@ func TestAnnouncementUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
 	}
 
 	var sawTitle string
-	rowlocktest.SecondFoldWaits(t,
+	rowlocktest.SecondFoldWaits(t, waiting,
 		func(onFold func()) error {
 			_, err := store.UpdateWith(ctx, created.ID, func(a announce.Announcement) (announce.Announcement, error) {
 				onFold()
@@ -195,7 +207,7 @@ func TestAnnouncementUpdatesNeverInterleave_PostgreSQL(t *testing.T) {
 // PostgreSQL, where read committed let an edit write a legacy URL back over a
 // fix it never saw.
 func TestProjectEditsNeverInterleave_PostgreSQL(t *testing.T) {
-	client := openPostgres(t)
-	rowlocktest.ProjectEditsNeverInterleave(t, client, project.NewEntStore(client, project.SourcePolicy{}),
+	client, waiting := openPostgres(t)
+	rowlocktest.ProjectEditsNeverInterleave(t, waiting, client, project.NewEntStore(client, project.SourcePolicy{}),
 		"https://svc:hunter2@git.example.invalid/team/legacy.git")
 }

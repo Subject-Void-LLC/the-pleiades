@@ -9,6 +9,12 @@ description: >-
 # cached copy of that same release then collided with it ("Cannot open: File
 # exists"), the restore failed whole, and every job compiled from nothing.
 # Installing the toolchain line's release leaves Go nothing to fetch.
+inputs:
+  cache:
+    description: >-
+      "false" neither restores nor saves the module and build cache; the
+      release builds set it.
+    default: "true"
 runs:
   using: composite
   steps:
@@ -24,3 +30,4 @@ runs:
     - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
         go-version: ${{ steps.release.outputs.version }}
+        cache: ${{ inputs.cache }}

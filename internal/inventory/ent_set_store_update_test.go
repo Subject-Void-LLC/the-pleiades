@@ -51,7 +51,7 @@ func TestEntSetStore_UpdateWithFoldsOverTheOtherUpdatesWrite(t *testing.T) {
 	}
 
 	var sawName string
-	rowlocktest.SecondFoldWaits(t,
+	rowlocktest.SecondFoldWaits(t, nil,
 		func(onFold func()) error {
 			_, err := store.UpdateWith(ctx, created.ID, func(s inventory.Set) (inventory.Set, error) {
 				onFold()
