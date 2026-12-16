@@ -8,10 +8,12 @@ description: >-
 # Docker Hub refused every pull three jobs made on 2026-12-16 ("too many
 # failed login attempts", "incorrect username or password") with no login of
 # ours configured: a hosted runner shares its address, and may carry a login
-# of its own. Three things here keep one registry's trouble from failing a
-# run: any login the runner came with is dropped, ours replaces it when the
-# token is present, and the engine asks Google's public copy of Docker Hub
-# first and Docker Hub itself for whatever that copy lacks.
+# of its own. So images come from Google's public copy of Docker Hub first,
+# with no login at all, and what that lacks from Docker Hub with ours.
+#
+# The mirror and the login are never set at once. The engine sends a Docker
+# Hub login to whatever registry stands in for Docker Hub, so together they
+# would hand our token to Google.
 inputs:
   shard:
     description: Which shard's images, as k/n.
@@ -19,7 +21,9 @@ inputs:
   cache:
     description: >-
       "true" restores the images from the cache and saves them on a miss.
-      nightly sets "false": every image at once is more than the cache keeps.
+      nightly and branch-containers set "false": every image at once is more
+      than the cache keeps, and what a branch saves only that branch can read,
+      at the cost of the entries pull requests share.
     default: "true"
   hub-username:
     description: Docker Hub account, empty for none.
@@ -32,32 +36,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # registry-mirrors is one of the settings the engine rereads on a reload.
-    # It applies to docker.io alone, and a digest is checked whoever serves it.
-    - name: Ask the Docker Hub mirror first
-      shell: bash
-      run: |
-        conf=/etc/docker/daemon.json
-        [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
-        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" > "$RUNNER_TEMP/daemon.json"
-        sudo cp "$RUNNER_TEMP/daemon.json" "$conf"
-        sudo systemctl reload docker
-        docker info --format 'mirrors: {{.RegistryConfig.Mirrors}}'
-    # A refused login is reported and not fatal: the mirror and anonymous
-    # pulls remain, and the pull step below is what decides.
-    - name: Log in to Docker Hub
-      shell: bash
-      env:
-        USERNAME: ${{ inputs.hub-username }}
-        TOKEN: ${{ inputs.hub-token }}
-      run: |
-        docker logout > /dev/null 2>&1 || true
-        if [ -z "$TOKEN" ]; then
-          echo "no Docker Hub token; pulling anonymously"
-        elif ! echo "$TOKEN" | docker login --username "$USERNAME" --password-stdin; then
-          docker logout > /dev/null 2>&1 || true
-          echo "::warning::Docker Hub refused the configured login; pulling anonymously"
-        fi
     # The images this shard's packages start, read from their source
     # (tools/testimages) and cached under a key made from that list, so a
     # changed pin is a new cache entry and an unchanged one is not pulled.
@@ -86,7 +64,53 @@ runs:
       if: steps.images.outputs.cache-hit == 'true'
       shell: bash
       run: docker load --input .ci/images.tar
-    - name: Pull images
+    # registry-mirrors is one of the settings the engine rereads on a reload,
+    # and it applies to docker.io alone. A tag is taken as the mirror serves
+    # it; a digest is checked whoever does. Whatever does not arrive is left to
+    # the next step, so nothing here fails the job.
+    - name: Pull from the Docker Hub mirror, with no login
+      if: steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: |
+        docker logout > /dev/null 2>&1 || true
+        conf=/etc/docker/daemon.json
+        [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
+        cp "$conf" "$RUNNER_TEMP/daemon.json"
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$RUNNER_TEMP/daemon.json" | sudo tee "$conf" > /dev/null
+        sudo systemctl reload docker
+        for _ in $(seq 20); do
+          if docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io; then break; fi
+          sleep 1
+        done
+        docker info --format 'mirrors: {{.RegistryConfig.Mirrors}}'
+        make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt PULL=-try
+    # The login waits until the engine says the mirror is gone.
+    - name: Turn the mirror off and log in to Docker Hub
+      shell: bash
+      env:
+        USERNAME: ${{ inputs.hub-username }}
+        TOKEN: ${{ inputs.hub-token }}
+      run: |
+        docker logout > /dev/null 2>&1 || true
+        if [ -f "$RUNNER_TEMP/daemon.json" ]; then
+          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl reload docker
+        fi
+        for _ in $(seq 20); do
+          if ! docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io; then off=yes; break; fi
+          sleep 1
+        done
+        if [ -z "$TOKEN" ]; then
+          echo "no Docker Hub token; pulling anonymously"
+        elif [ "${off:-}" != yes ]; then
+          echo "::warning::the mirror is still set, so Docker Hub gets no login"
+        elif ! echo "$TOKEN" | docker login --username "$USERNAME" --password-stdin; then
+          docker logout > /dev/null 2>&1 || true
+          echo "::warning::Docker Hub refused the configured login; pulling anonymously"
+        fi
+    - name: Pull what is still missing
       if: steps.images.outputs.cache-hit != 'true'
       shell: bash
       env:

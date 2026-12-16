@@ -163,7 +163,7 @@ name goes in `internal/testsupport/need`'s `Names`.
 
 The jobs that start containers get their images through `.github/actions/test-images`:
 from a cache when it has them, and otherwise from Google's public copy of Docker Hub
-(`mirror.gcr.io`), then Docker Hub itself. A maintainer can set a read-only
+(`mirror.gcr.io`, with no login), then Docker Hub itself. A maintainer can set a read-only
 `DOCKERHUB_TOKEN` (and `DOCKERHUB_USERNAME`) secret to raise Docker Hub's pull limit; a
 pull request from a fork runs without it. No job runs
 LocalStack: it needs an auth token the hosted jobs do not carry, so the AWS tests that
@@ -182,9 +182,9 @@ A test that needs something a machine may lack should stop through
 `internal/testsupport`'s `Require` (or a helper built on it, such as `LocalStackToken`),
 not a bare `t.Skip`. Its skip then names the need (`needs localstack: ...`), and when that
 package's coverage falls below its floor in a run that lacked the need, the floor check
-names the floor as unchecked instead of failing a change that never touched it. A floor
-recorded on a machine with LocalStack cannot be checked on one without it, and saying so
-is the honest answer; `PLEIADES_TEST_REQUIRE` makes a need mandatory for a run.
+holds it to the lower floor `coverage-floor.json` lists for that need under `without`. With
+none there, the check names the floor as unchecked instead of failing a change that never
+touched it, so add one. `PLEIADES_TEST_REQUIRE` makes a need mandatory for a run.
 
 A test container is ready when it answers through its mapped host port, not when it logs
 that it started: wait for the log line and then `testsupport.ForGreeting` (`SSHGreeting` for

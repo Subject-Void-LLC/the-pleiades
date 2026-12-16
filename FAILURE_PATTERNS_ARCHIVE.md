@@ -34429,7 +34429,9 @@ more tests failed than it re-runs. Why Docker Hub refused is not proven: a hoste
 carry a login of its own. A login of ours ended it the same day.
 
 **Fix.** `.github/actions/test-images` is the one way the three jobs fetch images: it drops any login the runner came
-with, uses ours when there is one, asks `mirror.gcr.io` before Docker Hub, and saves the cache in both containers jobs.
+with, pulls from `mirror.gcr.io` with none, then turns the mirror off and takes what is missing from Docker Hub with
+ours. The first version set both at once, which would have sent our token to the mirror (the engine offers a Docker Hub
+login to whatever stands in for it); review caught it before any push.
 `testsupport.ReaperImage` puts the reaper on the list and is held to testcontainers' own constant, and
 `tools/testimages` lists the bases of the Dockerfiles under a package's testdata. testgate quotes up to five failures,
 each with a different reason.

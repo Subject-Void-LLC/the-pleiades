@@ -24,7 +24,7 @@
 // each image this machine's engine lacks: make pr-check runs it, so a
 // reference no registry serves fails there, not in CI's pull step.
 //
-// Usage: go run ./tools/testimages [-pull | -served] package ...
+// Usage: go run ./tools/testimages [-try | -pull | -served] package ...
 package main
 
 import (
@@ -48,6 +48,7 @@ var pullBackoff = []time.Duration{15 * time.Second, 45 * time.Second}
 
 func main() {
 	pull := flag.Bool("pull", false, "pull each image, retrying a failed pull, instead of only listing them")
+	try := flag.Bool("try", false, "pull each image once and go on without any that fails, for a first pass at a mirror")
 	served := flag.Bool("served", false, "check that a registry serves each image this machine's engine lacks, without pulling it")
 	flag.Parse()
 	if flag.NArg() == 0 {
@@ -66,7 +67,9 @@ func main() {
 	for _, image := range images {
 		fmt.Println(image)
 	}
-	if *pull {
+	if *try {
+		tryAll(images, os.Stderr)
+	} else if *pull {
 		err = pullAll(images)
 	} else if *served {
 		err = servedAll(images)
@@ -104,10 +107,34 @@ func imagesOf(packages []string) ([]string, error) {
 	return sortedKeys(seen), nil
 }
 
-// pullAll pulls each image, retrying a failure after each pullBackoff
-// wait, and names every image that never arrived.
+// tryAll pulls each image once and reports, on log, how many did not arrive.
+// Nothing fails: pullAll follows it and decides.
+func tryAll(images []string, log io.Writer) {
+	for _, image := range images {
+		// #nosec G204 -- an image reference read from this repository's source.
+		cmd := exec.Command("docker", "pull", "--quiet", image)
+		cmd.Stderr = log
+		_ = cmd.Run()
+	}
+	fmt.Fprintf(log, "testimages: %d of %d image(s) did not arrive on the first pass\n", len(absentFrom(images)), len(images))
+}
+
+// absentFrom returns the images this machine's engine does not hold.
+func absentFrom(images []string) []string {
+	var absent []string
+	for _, image := range images {
+		// #nosec G204 -- an image reference read from this repository's source.
+		if exec.Command("docker", "image", "inspect", "--format={{.Id}}", image).Run() != nil {
+			absent = append(absent, image)
+		}
+	}
+	return absent
+}
+
+// pullAll pulls each image the engine does not hold, retrying a failure after
+// each pullBackoff wait, and names every image that never arrived.
 func pullAll(images []string) error {
-	return eachWithRetry(images, "pull", os.Stderr, func(image string) []string { return []string{"pull", "--quiet", image} })
+	return eachWithRetry(absentFrom(images), "pull", os.Stderr, func(image string) []string { return []string{"pull", "--quiet", image} })
 }
 
 // servedAll asks, for each image this machine's engine does not already
@@ -118,14 +145,7 @@ func pullAll(images []string) error {
 // uid:gid pair once, a fake image ID later) is in no engine and no
 // registry, and fails here, before a pull request's first CI run finds it.
 func servedAll(images []string) error {
-	var absent []string
-	for _, image := range images {
-		// #nosec G204 -- an image reference read from this repository's source.
-		if exec.Command("docker", "image", "inspect", "--format={{.Id}}", image).Run() != nil {
-			absent = append(absent, image)
-		}
-	}
-	return eachWithRetry(absent, "find", io.Discard, func(image string) []string { return []string{"manifest", "inspect", image} })
+	return eachWithRetry(absentFrom(images), "find", io.Discard, func(image string) []string { return []string{"manifest", "inspect", image} })
 }
 
 // eachWithRetry runs docker with args(image) for each image, its output to

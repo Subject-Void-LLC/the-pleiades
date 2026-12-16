@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -15,13 +16,16 @@ import (
 // CI. A package the module lacks is passed over, so a scratch module in a
 // test needs none of them.
 var rootFileReaders = map[string][]string{
-	"go.mod":             {"cmd/pleiades", "internal/forge/externalscaffold"},
-	"docker-compose.yml": {"internal/testsupport", "internal/setup", "cmd/controller"},
-	"Dockerfile.*":       {"internal/testsupport", "pkg/imagepin", "cmd/controller"},
-	".dockerignore":      {"internal/testsupport"},
-	".github/*/*":        {"tools/branchci", "internal/buildinfo", "internal/testsupport/need"},
-	".github/*/*/*":      {"tools/branchci"},
-	"Makefile":           {"tools/testgate", "tools/coverage-check", "tools/gosec-check"},
+	"go.mod":              {"cmd/pleiades", "internal/forge/externalscaffold", "tools/doctor"},
+	"docker-compose*.yml": {"internal/testsupport", "internal/setup", "cmd/controller"},
+	"Dockerfile.*":        {"internal/testsupport", "pkg/imagepin", "cmd/controller"},
+	".dockerignore":       {"internal/testsupport"},
+	".github/*/*":         {"tools/branchci", "tools/testimages", "internal/buildinfo", "internal/testsupport/need"},
+	".github/*/*/*":       {"tools/testimages"},
+	"Makefile":            {"tools/testgate", "tools/coverage-check", "tools/gosec-check", "tools/doctor", "internal/setup", "internal/buildinfo"},
+	"README.md":           {"tools/gendocs"},
+	"tests/serviceno/*":   {"cmd/pleiades"},
+	"docs/*.md":           {"tools/gendocs", "internal/testsupport"},
 }
 
 // addRootFileReaders adds to found the packages whose tests read a changed
@@ -45,6 +49,7 @@ func addRootFileReaders(files []string, packages map[string]string, found map[st
 type goModFile struct {
 	Go        string
 	Toolchain string
+	Godebug   []struct{ Key, Value string }
 	Require   []struct{ Path, Version string }
 	Replace   []struct {
 		Old, New struct{ Path, Version string }
@@ -64,8 +69,9 @@ func (f goModFile) versions() map[string]string {
 }
 
 // addGoModUsers adds to found the packages a changed go.mod can break: every
-// package when the Go release moved, and otherwise each one importing from a
-// module whose version did. It returns what it selected by, for the notice,
+// package when the Go release or a godebug setting moved, and otherwise each
+// one that reaches a module whose version did, directly or through other
+// modules alone, its tests included. It returns what it selected by, for the notice,
 // or "" when go.mod did not change.
 //
 // A branch that only upgraded modules used to test three packages and get its
@@ -91,7 +97,7 @@ func addGoModUsers(root, mergeBase string, files []string, imports map[string][]
 	if err != nil {
 		return "", err
 	}
-	if was.Go != now.Go || was.Toolchain != now.Toolchain {
+	if was.Go != now.Go || was.Toolchain != now.Toolchain || !slices.Equal(was.Godebug, now.Godebug) {
 		for ip := range imports {
 			found[ip] = true
 		}
@@ -110,16 +116,56 @@ func addGoModUsers(root, mergeBase string, files []string, imports map[string][]
 		}
 	}
 	sort.Strings(moved)
+	if len(moved) == 0 {
+		return "", nil
+	}
+	reaches, err := packagesReaching(root, moved, imports)
+	if err != nil {
+		return "", err
+	}
 	for ip, deps := range imports {
-		for _, dep := range deps {
-			for _, module := range moved {
-				if dep == module || strings.HasPrefix(dep, module+"/") {
-					found[ip] = true
-				}
-			}
+		if slices.ContainsFunc(deps, func(dep string) bool { return reaches[dep] }) {
+			found[ip] = true
 		}
 	}
 	return strings.Join(moved, ", "), nil
+}
+
+// packagesReaching returns every package outside this module (own) that is in
+// one of modules or imports its way to one. The walk stops at this module's
+// own packages, which is where the caller takes over.
+func packagesReaching(root string, modules []string, own map[string][]string) (map[string]bool, error) {
+	out, err := run(root, "go", "list", "-deps", "-test", "-tags", "integration", "-f", "{{.ImportPath}}\t{{join .Imports \" \"}}", "./...")
+	if err != nil {
+		return nil, err
+	}
+	importers := map[string][]string{}
+	reaches := map[string]bool{}
+	var queue []string
+	for _, line := range strings.Split(out, "\n") {
+		ip, deps, _ := strings.Cut(line, "\t")
+		if _, mine := own[ip]; mine || ip == "" || strings.Contains(ip, " ") || strings.HasSuffix(ip, ".test") {
+			continue
+		}
+		for _, dep := range strings.Fields(deps) {
+			importers[dep] = append(importers[dep], ip)
+		}
+		if slices.ContainsFunc(modules, func(m string) bool { return ip == m || strings.HasPrefix(ip, m+"/") }) {
+			reaches[ip] = true
+			queue = append(queue, ip)
+		}
+	}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		for _, ip := range importers[next] {
+			if !reaches[ip] {
+				reaches[ip] = true
+				queue = append(queue, ip)
+			}
+		}
+	}
+	return reaches, nil
 }
 
 // parseGoMod reads the go.mod at root, or text when it is not empty, through

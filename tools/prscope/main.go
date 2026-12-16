@@ -8,8 +8,8 @@
 // reads it. A file no package sits above names the packages whose tests read
 // it (rootfiles.go); docs/ and the rest name nothing, since pr-check's static
 // checks and its always-run guards read those. A changed go.mod also names
-// every package importing from a module whose version moved, and every
-// package of all when the Go release did.
+// every package that reaches a module whose version moved, and every package
+// of all when the Go release did.
 //
 // Some changes also name packages they do not touch, each said on standard
 // error. Every package that imports a changed one directly, its tests

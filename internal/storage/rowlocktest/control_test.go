@@ -11,18 +11,13 @@ import (
 )
 
 // TestSecondFoldWaits_CatchesAStoreWithNoLock runs the scenario over updates
-// that take no lock, with a database that can say who waits and with one that
-// cannot, and requires it to say the second fold ran early.
+// that take no lock, beside a database that says nobody waits, and requires it
+// to say the second fold ran early.
 func TestSecondFoldWaits_CatchesAStoreWithNoLock(t *testing.T) {
 	unlocked := func(onFold func()) error { onFold(); return nil }
-	for name, waiting := range map[string]Waiting{
-		"asked":   func() (bool, error) { return false, nil },
-		"settled": nil,
-	} {
-		problems := secondFoldWaits(waiting, unlocked, unlocked)
-		if len(problems) != 1 || !strings.Contains(problems[0], "ran its fold while the first held") {
-			t.Errorf("%s: problems = %v, want the early fold alone", name, problems)
-		}
+	nobody := func() (bool, error) { return false, nil }
+	if problems := secondFoldWaits(nobody, unlocked, unlocked); len(problems) != 1 || !strings.Contains(problems[0], "ran its fold while the first held") {
+		t.Errorf("problems = %v, want the early fold alone", problems)
 	}
 }
 

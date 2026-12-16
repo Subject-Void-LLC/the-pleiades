@@ -297,9 +297,9 @@ jobs:
           key: test-downloads-${{ hashFiles('internal/testsupport/pins.go') }}
       # No LocalStack here: it needs an auth token, and the hosted jobs
       # carry none, so the AWS packages' LocalStack tests skip as "needs
-      # localstack" and the coverage job names their floors as unchecked
-      # rather than failing them. A developer with a token runs them with
-      # make ci.
+      # localstack" and the coverage job holds them to the lower floors
+      # coverage-floor.json lists under "without". A developer with a token
+      # runs them with make ci.
       - name: make ci-containers
         env:
           # Required: with the cache, the pinned toybox build can only be
@@ -388,6 +388,7 @@ jobs:
       - uses: ./.github/actions/test-images
         with:
           shard: ${{ env.SHARD }}
+          cache: "false"
           hub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           hub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       # Files a test downloads (internal/testsupport's pins.go) come from a

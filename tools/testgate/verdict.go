@@ -93,8 +93,8 @@ func printTooMany(events []flakegate.Event, failures []flakegate.Failure) {
 		"something this change broke or something every test needs, such as a registry, Docker or the disk.")
 }
 
-// distinctFailures returns up to limit of failures that have output, taking
-// one for each different reason first. A test's reason is its last line that
+// distinctFailures returns up to limit of failures that have output, one for
+// each different reason. A test's reason is its last line that
 // is not go test's own (--- FAIL, FAIL, ok), with its digits dropped, so a
 // port or a duration does not make two of one.
 func distinctFailures(events []flakegate.Event, failures []flakegate.Failure, limit int) []flakegate.Failure {

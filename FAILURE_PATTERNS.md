@@ -485,7 +485,7 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 480. The test SSH server's forward dialed with no bound, and Close waited for it (a repeat of 339 and 444) (fixed)
 481. A Debian sshd fixture's mapped port never answered while sshd said it was listening (a repeat of 470 and 471) (fixed; 470's cause, found 2026-11-06)
 482. A test of a package pkg/external reaches imported internal/testsupport, putting testcontainers-go into every external author's go.sum (fixed)
-483. testcontainers' reaper container never became ready within its 60 s wait on a CI containers shard (CI's half fixed by 1385, 2026-12-16; its local sightings are 470's cause, found 2026-11-06; the CI one is not)
+483. testcontainers' reaper container never became ready within its 60 s wait on a CI containers shard (its local sightings are 470's cause, found 2026-11-06; CI's are answered by 1385, 2026-12-16)
 484. A Cargo.toml nested a megabyte deep ended the process: go-toml recurses with no limit (a repeat of 62) (fixed)
 485. Lockfile readers matched keys regardless of case, so a "Resolved" replaced the source npm fetches from (a repeat of 325) (fixed)
 486. The build-file reader saw less than a build does: heredocs at any "<<", one ARG scope, merge keys and aliases unfollowed, duplicate keys kept (a repeat of 473 and 332) (fixed)
