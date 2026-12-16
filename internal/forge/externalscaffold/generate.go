@@ -51,6 +51,10 @@ type templateData struct {
 	// (goToolchain).
 	Toolchain string
 
+	// CryptoHold is the golang.org/x/crypto version the go.mod holds the
+	// program to (cryptoHold).
+	CryptoHold string
+
 	// EngineConstraint is the method's engine version constraint:
 	// ">=" and the generating build's release, or empty on a development
 	// build, in which case the manifest states none (Config.Engine).
@@ -104,20 +108,34 @@ const goDirective = "1.27.0"
 // because a go.mod toolchain line alone is a minimum: a newer local Go
 // builds with itself. TestGoMod_TheToolchainIsThisModules keeps the two
 // equal.
-const goToolchain = "go1.27.4"
+const goToolchain = "go1.27.5"
 
-// goModTemplateSource is the program's go.mod: a module line, a go line
-// and a toolchain line, and nothing else. There is no require, because the
-// right version of The Pleiades is one only the go command can work out (go
-// mod tidy resolves it through the module proxy and records its checksum),
-// and no replace, because a replace to a local path is not checked against
-// anything and means something different on every machine. The README
-// shows both steps, for the author to take on purpose.
+// cryptoHold is the golang.org/x/crypto version The Pleiades's own go.mod
+// holds with a replace, the last with DSA keys. Go ignores a replace in a
+// module it imports, so a program without one of its own would be built on a
+// newer x/crypto and could not reach a device that has only a DSA key
+// (FAILURE_PATTERNS 1383, 1384). TestGoMod_TheCryptoHoldIsThisModules keeps
+// the two equal.
+const cryptoHold = "v0.58.0"
+
+// goModTemplateSource is the program's go.mod: a module line, a go line, a
+// toolchain line and the x/crypto hold, and nothing else. There is no
+// require, because the right version of The Pleiades is one only the go
+// command can work out (go mod tidy resolves it through the module proxy and
+// records its checksum), and no replace to a local path, because one is not
+// checked against anything and means something different on every machine;
+// the hold names a published version, whose checksum go.sum records. The
+// README shows both steps, for the author to take on purpose.
 const goModTemplateSource = `module {{.BinaryName}}
 
 go {{.GoVersion}}
 
 toolchain {{.Toolchain}}
+
+// Held as The Pleiades's own go.mod holds it: the last version with the DSA
+// keys an old device may have. Go does not take a replace from a module it
+// imports, so this one is here.
+replace golang.org/x/crypto => golang.org/x/crypto {{.CryptoHold}}
 `
 
 // output is one file Generate renders: its path, its template, and
@@ -149,6 +167,7 @@ func Generate(cfg Config) ([]GeneratedFile, error) {
 		BinaryName:   cfg.DefaultDir(),
 		GoVersion:    goDirective,
 		Toolchain:    goToolchain,
+		CryptoHold:   cryptoHold,
 	}
 	if release, ok := buildinfo.Release(cfg.Engine); ok {
 		data.EngineConstraint = ">=" + release

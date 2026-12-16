@@ -1,0 +1,1 @@
+The Pleiades now builds with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix six advisories in code it calls (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052). The most exposed, GO-2026-7037, lets a crafted Content-Type on a form request make the Controller allocate too much memory, before any sign-in.

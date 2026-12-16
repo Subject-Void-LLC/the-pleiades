@@ -262,7 +262,7 @@ func buildIn(t *testing.T, cfg externalscaffold.Config, dir string, extraEnv []s
 }
 
 // moduleToolchain is the toolchain line of The Pleiades's own go.mod, for
-// example "go1.27.4". It fails the test when there is none.
+// example "go1.27.5". It fails the test when there is none.
 func moduleToolchain(t *testing.T) string {
 	t.Helper()
 	ours, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))

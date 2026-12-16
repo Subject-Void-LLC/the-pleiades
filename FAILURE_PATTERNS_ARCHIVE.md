@@ -34333,3 +34333,84 @@ entry. LESSONS 417 (silence from a scanner that can skip is not a pass) and 464 
 nothing written in it) are the class.
 
 **Lesson.** CI_LESSONS 43.
+
+## 1381. `main` was built with Go 1.27.4 after Go 1.27.5 shipped its security fixes, so govulncheck traced six called advisories, GO-2026-7037 among them, reachable before sign-in (a repeat in kind of 938 and 552) (fixed)
+
+**Symptom.** 2026-12-16, a security revalidation of `main` at `d898fab6`. `govulncheck ./...` ended 3 with six called
+advisories: GO-2026-7037, 7038, 7039 and 7049 in the standard library of go1.27.4, and GO-2026-7051 and 7052 in both
+it and `golang.org/x/net` v0.61.0. The scheduled `vulns` job on GitHub Actions was failing for the same reason, and
+nobody was working on the repository to see it.
+
+**Root cause.** No code changed; Go 1.27.5 was released on 2026-12-08 and the advisories followed. The last commit on
+`main` was from 2026-11-22.
+
+**Security finding.** The most exposed is GO-2026-7037, excessive allocation while parsing a media type. `/ui/theme`,
+`/ui/skin` and `/ui/a11y` parse a form before any session, CSRF or rate limit check
+(`internal/ui/web/preferences.go`, `preferenceCSRF`), so anyone who reaches the Controller can send one a crafted
+Content-Type. Availability only. Confidence: reachability read from the code and from govulncheck's trace; not
+exploited.
+
+**Fix.** `toolchain go1.27.5` in `go.mod`, both builder images by digest, the toolchain `pleiades forge new-external`
+writes, the lab's Go downloads by checksum, and `golang.org/x/net` v0.64.0. `govulncheck ./...` then traced no called
+advisory. Two advisories remain in imported packages that no code here calls.
+
+**Searched.** By "govulncheck", "GO-2026", "toolchain" and "advisory": 938 and 552 are the same class.
+
+**Lesson.** A quiet repository still goes out of date: the scheduled `vulns` job is the only thing that says so, and its
+failure needs a reader. LESSONS 418 holds the list of places the Go release is named.
+
+## 1382. A status daemon test waited a fixed second for faulthandler to write its stacks, so `make pr-check` failed on a branch that does not touch it (a repeat of 211 and 788) (fixed before push)
+
+**Symptom.** 2026-12-16, `make pr-check` on `chore/go-1.27.5` at `6f7e3be1`. `monitor-test` failed in
+`DiagnoseTest.test_a_running_daemon_gives_its_stacks_and_none_says_so`: "most recent call first" was not in the log.
+Run alone it passed three times of three.
+
+**Root cause.** `diagnose` in `tools/monitor/test_daemon.py` sent the daemon SIGUSR1 and slept one second before it read
+the log. On a machine busy with the gate the daemon had not run its handler by then.
+
+**Fix.** The helper waits until the log holds a new stack, for at most ten seconds.
+`test_a_daemon_slow_to_run_its_handler_still_gives_its_stacks` stops the daemon for two seconds and fails with the old
+wait, so it needs no load to show the bug.
+
+**Searched.** By "fixed sleep", "fixed wait", "monitor-test" and "test_daemon": 211 and 788 are the class.
+
+**Lesson.** Wait for the thing, with a bound, never for a length of time. A pause of the process (SIGSTOP, then SIGCONT)
+reproduces such a race without loading the machine.
+
+## 1383. The x/net v0.64.0 security upgrade brought x/crypto v0.60.0, which has no DSA keys, so a device its record allows a DSA key for could no longer be reached (fixed before push)
+
+**Symptom.** 2026-12-16, the second `make pr-check` on `chore/go-1.27.5`, at `12bdf743`. `internal/archtest`'s
+`TestWeakSSHUsesDetects` found six weak uses, want seven: `ssh-dss` was no longer in `ssh.InsecureAlgorithms()`. Run by
+hand, five tests in `pkg/remoteexec`, `pkg/sshfacts`, `pkg/filters` and `internal/credential` failed too, each with
+"unsupported key type" for a DSA key.
+
+**Root cause.** x/crypto v0.59.0 removed DSA from its ssh package, and x/net v0.64.0, which holds the fixes for
+GO-2026-7051 and GO-2026-7052, requires v0.60.0. `ssh_allow_legacy_host_keys` and
+`ssh_allow_legacy_user_key_signatures` promise a DSA key to the device that has nothing else. pr-check tests the
+packages whose files a branch changes, and `go.mod` is in none, so it did not run the four packages that broke.
+
+**Fix.** `go.mod` replaces x/crypto with v0.58.0, the last version with DSA. govulncheck traces no called advisory with
+it. A replace does not reach a program that imports this module; 1384 is what that broke.
+
+**Searched.** By "DSA", "x/crypto" and "dependency": 999 is a compile break from the same library; none lost a feature.
+
+**Lesson.** A required module's upgrade brings its own requirements. Diff every version that moved, and run the tests of
+the packages that import each one, before calling an upgrade security-only.
+
+## 1384. The x/crypto hold stopped at this module, so a scaffolded external Collection asked for the newer version: its offline build failed in CI, and passed here on a full module cache (a consequence of 1383) (fixed before the pull request)
+
+**Symptom.** 2026-12-16, `make branch-containers` at `6cd7b1fa`. `TestCLI_AScriptRunsThroughTheLoader` failed twice:
+the README's offline `go mod tidy` wanted `golang.org/x/crypto v0.60.0`, "module lookup disabled by GOPROXY=off".
+
+**Root cause.** Go ignores a replace in a module it imports. A scaffolded program requires The Pleiades, so it saw
+x/net's requirement of v0.60.0 and not the hold. CI's cache held only v0.58.0. The same tests passed here because the
+first version of the branch had downloaded v0.60.0. Online, the program would have built, on a library without DSA.
+
+**Fix.** The scaffold's `go.mod` carries the hold (`cryptoHold`), and `TestGoMod_TheCryptoHoldIsThisModules` keeps it
+equal to this module's replaces, so it goes when the hold goes. Checked with an empty module cache filled by
+`go mod download` alone.
+
+**Searched.** By "replace", "GOPROXY" and "module cache": 545 is about the cache's restore; none is this.
+
+**Lesson.** A replace changes this module's build and nobody else's. When one is added, look at everything that imports
+the module, and test an offline path with a cache that holds only what a fresh checkout downloads.
