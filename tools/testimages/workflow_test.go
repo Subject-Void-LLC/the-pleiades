@@ -39,7 +39,8 @@ func TestWorkflows_FetchImagesThroughTheSharedAction(t *testing.T) {
 	}
 	// The engine sends a Docker Hub login to a mirror too, so the token may be
 	// in no step that sets one, and the login must follow the mirror's removal.
-	on, off, login := strings.Index(action, `"registry-mirrors" =`), strings.Index(action, `sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json`), strings.Index(action, "docker login")
+	// The removal is an empty list: a reload ignores a setting left out.
+	on, off, login := strings.Index(action, `"registry-mirrors" = ["https://mirror.gcr.io"]`), strings.Index(action, `"registry-mirrors" = []`), strings.Index(action, "docker login")
 	if on < 0 || on > off || off > login {
 		t.Errorf("the mirror is set at %d, removed at %d and the login made at %d; want that order", on, off, login)
 	}

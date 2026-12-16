@@ -77,8 +77,8 @@ runs:
         docker logout > /dev/null 2>&1 || true
         conf=/etc/docker/daemon.json
         [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
-        cp "$conf" "$RUNNER_TEMP/daemon.json"
-        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$RUNNER_TEMP/daemon.json" | sudo tee "$conf" > /dev/null
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" > "$RUNNER_TEMP/daemon.json"
+        sudo cp "$RUNNER_TEMP/daemon.json" "$conf"
         sudo systemctl reload docker
         for _ in $(seq 20); do
           if docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io; then break; fi
@@ -86,7 +86,10 @@ runs:
         done
         docker info --format 'mirrors: {{.RegistryConfig.Mirrors}}'
         make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt PULL=-try
-    # The login waits until the engine says the mirror is gone.
+    # The login waits until the engine says the mirror is gone. The list is
+    # written empty, not left out: on a reload the engine keeps the old value of
+    # a setting the file no longer names, so putting the first file back left
+    # the mirror on and no login was ever made.
     - name: Turn the mirror off and log in to Docker Hub
       shell: bash
       env:
@@ -95,7 +98,7 @@ runs:
       run: |
         docker logout > /dev/null 2>&1 || true
         if [ -f "$RUNNER_TEMP/daemon.json" ]; then
-          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          jq '."registry-mirrors" = []' "$RUNNER_TEMP/daemon.json" | sudo tee /etc/docker/daemon.json > /dev/null
           sudo systemctl reload docker
         fi
         for _ in $(seq 20); do
