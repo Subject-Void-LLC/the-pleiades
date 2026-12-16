@@ -165,3 +165,50 @@ func TestRootFileReaders_NameRealPackages(t *testing.T) {
 		t.Errorf("a changed compose file and Dockerfile selected %v", found)
 	}
 }
+
+// TestChangedPackages_GoModEditsThatMoveNoUsedModule covers the edits that are
+// not a version change: a comment selects nothing, a dropped module that
+// nothing imports selects nothing, and a godebug line, which changes how
+// every program here runs, selects everything.
+func TestChangedPackages_GoModEditsThatMoveNoUsedModule(t *testing.T) {
+	const base = "module example.com/scope\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n"
+	for name, tc := range map[string]struct{ before, after, want string }{
+		"a comment":        {base, "// Held.\n" + base, ""},
+		"a dropped module": {base + "\nrequire example.com/unused v1.0.0\n", base, ""},
+		"a godebug line": {base, base + "\ngodebug panicnil=1\n",
+			"example.com/scope/a example.com/scope/b example.com/scope/c example.com/scope/user"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := moduleWithDependency(t)
+			write(t, dir, "go.mod", tc.before)
+			git(t, dir, "-c", "user.name=scope", "-c", "user.email=scope@example.com", "commit", "-q", "--allow-empty", "-a", "-m", "before")
+			git(t, dir, "branch", "-f", "main", "HEAD")
+			write(t, dir, "go.mod", tc.after)
+			got, _, _, err := changedPackages(dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("changed packages = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestChangedPackages_AnUnreadableOldGoModIsRefused leaves a go.mod on main
+// that go cannot parse. Scoping by half a comparison would select too little,
+// so it stops.
+func TestChangedPackages_AnUnreadableOldGoModIsRefused(t *testing.T) {
+	dir := scratchModule(t)
+	good, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "go.mod", "this is not a module file\n")
+	git(t, dir, "-c", "user.name=scope", "-c", "user.email=scope@example.com", "commit", "-q", "-a", "-m", "broken")
+	git(t, dir, "branch", "-f", "main", "HEAD")
+	write(t, dir, "go.mod", string(good))
+	if _, _, _, err := changedPackages(dir, "main"); err == nil || !strings.Contains(err.Error(), "go mod edit") {
+		t.Errorf("an old go.mod that does not parse: %v, want go mod edit's refusal", err)
+	}
+}
