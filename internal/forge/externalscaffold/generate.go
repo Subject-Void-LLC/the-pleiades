@@ -104,7 +104,7 @@ const goDirective = "1.27.0"
 // because a go.mod toolchain line alone is a minimum: a newer local Go
 // builds with itself. TestGoMod_TheToolchainIsThisModules keeps the two
 // equal.
-const goToolchain = "go1.27.4"
+const goToolchain = "go1.27.5"
 
 // goModTemplateSource is the program's go.mod: a module line, a go line
 // and a toolchain line, and nothing else. There is no require, because the

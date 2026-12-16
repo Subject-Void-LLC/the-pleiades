@@ -837,7 +837,7 @@ Build it and put the binary in a directory, then name that directory in
 `PLEIADES_COLLECTIONS_DIR` wherever `pleiades` or `pleiades-runner` runs:
 
 ```sh
-CGO_ENABLED=0 GOTOOLCHAIN=go1.27.4 go build -trimpath -buildvcs=false \
+CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 go build -trimpath -buildvcs=false \
   -o ~/pleiades-collections/note ./examples/external_collection
 chmod 700 ~/pleiades-collections
 export PLEIADES_COLLECTIONS_DIR=~/pleiades-collections
@@ -871,7 +871,7 @@ reproducible. Each setting removes one thing that otherwise differs between two 
 | `-trimpath` | the directories the source and the Go module cache sit in |
 | `-buildvcs=false` | the version control state, which differs between a clone, an archive and an uncommitted edit |
 | `CGO_ENABLED=0` | the C toolchain, which the Go command otherwise uses only on a machine that has one |
-| `GOTOOLCHAIN=go1.27.4` | a different Go release: the `toolchain` line in a scaffolded `go.mod` is only a minimum, so a newer Go builds with itself unless this is set |
+| `GOTOOLCHAIN=go1.27.5` | a different Go release: the `toolchain` line in a scaffolded `go.mod` is only a minimum, so a newer Go builds with itself unless this is set |
 
 The source includes `go.mod` and `go.sum`, so the build reproduces only from the same
 `go.sum`. Two limits are worth knowing. A build through a `replace` records the path the

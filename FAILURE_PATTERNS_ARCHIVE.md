@@ -34333,3 +34333,28 @@ entry. LESSONS 417 (silence from a scanner that can skip is not a pass) and 464 
 nothing written in it) are the class.
 
 **Lesson.** CI_LESSONS 43.
+
+## 1381. `main` was built with Go 1.27.4 after Go 1.27.5 shipped its security fixes, so govulncheck traced six called advisories, GO-2026-7037 among them, reachable before sign-in (a repeat in kind of 938 and 552) (fixed)
+
+**Symptom.** 2026-12-16, a security revalidation of `main` at `d898fab6`. `govulncheck ./...` ended 3 with six called
+advisories: GO-2026-7037, 7038, 7039 and 7049 in the standard library of go1.27.4, and GO-2026-7051 and 7052 in both
+it and `golang.org/x/net` v0.61.0. The scheduled `vulns` job on GitHub Actions was failing for the same reason, and
+nobody was working on the repository to see it.
+
+**Root cause.** No code changed; Go 1.27.5 was released on 2026-12-08 and the advisories followed. The last commit on
+`main` was from 2026-11-22.
+
+**Security finding.** The most exposed is GO-2026-7037, excessive allocation while parsing a media type. `/ui/theme`,
+`/ui/skin` and `/ui/a11y` parse a form before any session, CSRF or rate limit check
+(`internal/ui/web/preferences.go`, `preferenceCSRF`), so anyone who reaches the Controller can send one a crafted
+Content-Type. Availability only. Confidence: reachability read from the code and from govulncheck's trace; not
+exploited.
+
+**Fix.** `toolchain go1.27.5` in `go.mod`, both builder images by digest, the toolchain `pleiades forge new-external`
+writes, the lab's Go downloads by checksum, and `golang.org/x/net` v0.64.0. `govulncheck ./...` then traced no called
+advisory. Two advisories remain in imported packages that no code here calls.
+
+**Searched.** By "govulncheck", "GO-2026", "toolchain" and "advisory": 938 and 552 are the same class.
+
+**Lesson.** A quiet repository still goes out of date: the scheduled `vulns` job is the only thing that says so, and its
+failure needs a reader. LESSONS 418 holds the list of places the Go release is named.

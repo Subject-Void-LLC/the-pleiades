@@ -13,7 +13,7 @@ code outside this repository can import `pkg/` and nothing under `internal/`.
 ## Build it and make it available
 
 ```sh
-CGO_ENABLED=0 GOTOOLCHAIN=go1.27.4 go build -trimpath -buildvcs=false \
+CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 go build -trimpath -buildvcs=false \
   -o ~/pleiades-collections/note ./examples/external_collection
 chmod 700 ~/pleiades-collections
 export PLEIADES_COLLECTIONS_DIR=~/pleiades-collections
