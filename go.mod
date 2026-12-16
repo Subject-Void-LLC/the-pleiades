@@ -227,3 +227,9 @@ tool (
 	entgo.io/ent/cmd/ent
 	github.com/a-h/templ/cmd/templ
 )
+
+// x/net v0.64.0 asks for x/crypto v0.60.0, but x/crypto v0.59.0 removed DSA
+// keys from its ssh package, and a device's record may still allow one
+// (ssh_allow_legacy_host_keys, ssh_allow_legacy_user_key_signatures). Held at
+// the last version that has them; see FAILURE_PATTERNS 1383.
+replace golang.org/x/crypto => golang.org/x/crypto v0.58.0

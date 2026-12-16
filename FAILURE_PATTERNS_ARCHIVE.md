@@ -34376,3 +34376,24 @@ wait, so it needs no load to show the bug.
 
 **Lesson.** Wait for the thing, with a bound, never for a length of time. A pause of the process (SIGSTOP, then SIGCONT)
 reproduces such a race without loading the machine.
+
+## 1383. The x/net v0.64.0 security upgrade brought x/crypto v0.60.0, which has no DSA keys, so a device its record allows a DSA key for could no longer be reached (fixed before push)
+
+**Symptom.** 2026-12-16, the second `make pr-check` on `chore/go-1.27.5`, at `12bdf743`. `internal/archtest`'s
+`TestWeakSSHUsesDetects` found six weak uses, want seven: `ssh-dss` was no longer in `ssh.InsecureAlgorithms()`. Run by
+hand, five tests in `pkg/remoteexec`, `pkg/sshfacts`, `pkg/filters` and `internal/credential` failed too, each with
+"unsupported key type" for a DSA key.
+
+**Root cause.** x/crypto v0.59.0 removed DSA from its ssh package, and x/net v0.64.0, which holds the fixes for
+GO-2026-7051 and GO-2026-7052, requires v0.60.0. `ssh_allow_legacy_host_keys` and
+`ssh_allow_legacy_user_key_signatures` promise a DSA key to the device that has nothing else. pr-check tests the
+packages whose files a branch changes, and `go.mod` is in none, so it did not run the four packages that broke.
+
+**Fix.** `go.mod` replaces x/crypto with v0.58.0, the last version with DSA. govulncheck traces no called advisory with
+it. A replace does not reach a program that imports this module, so an external Collection built on a newer x/crypto
+still cannot reach a DSA-only device.
+
+**Searched.** By "DSA", "x/crypto" and "dependency": 999 is a compile break from the same library; none lost a feature.
+
+**Lesson.** A required module's upgrade brings its own requirements. Diff every version that moved, and run the tests of
+the packages that import each one, before calling an upgrade security-only.
