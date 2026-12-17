@@ -1,3 +1,5 @@
+//go:build unix
+
 // Package main is extprog, a real external Collection built with
 // pkg/external exactly as a third-party author would build one, for
 // internal/loader's tests.
@@ -11,7 +13,9 @@
 // it.
 //
 // It lives under testdata/ so `go build ./...` and `go vet ./...` never
-// see it. The tests build it by path into a temporary directory.
+// see it. The tests build it by path into a temporary directory. It is unix
+// only, as the test that builds it is (it sends signals and starts a
+// session), so a scan of the Windows build skips it rather than failing.
 package main
 
 import (

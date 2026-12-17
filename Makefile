@@ -1,4 +1,4 @@
-.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet cover-changed mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
+.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec gosec-platforms govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet cover-changed mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
 
 # Every go command a recipe runs, and every one the programs it starts run
 # (tools/testgate, the scanners' builds), uses the release go.mod's
@@ -927,7 +927,7 @@ PR_BASE ?= origin/main
 # which this machine's memory cannot spare beside the rest, and `make ci`
 # and CI's ci job run it on every pull request within minutes. It is
 # defined here because a prerequisite list is read when its rule is.
-CI_REMOTE_STATIC := build devtools vet fmt tidy-check gosec docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
+CI_REMOTE_STATIC := build devtools vet fmt tidy-check gosec gosec-platforms docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
 PR_CHECK_PARALLELISM ?= 0
 # PR_CHECK_CONTAINERS says whether pr-check runs the container pass. It does
 # not by default (owner, 2026-10-31): that pass took 104 minutes serial, and a
@@ -1332,6 +1332,20 @@ gosec: tools
 
 govulncheck: tools
 	govulncheck ./...
+
+# gosec-platforms scans the macOS and Windows builds as gosec scans Linux's:
+# a _darwin.go or _windows.go file, or one behind a unix or windows build
+# tag, is not in the Linux build gosec reads. The checker is built for this
+# machine first, so GOOS reaches only the scan: go run with GOOS set builds
+# the other system's binary and tries to run it. The same waivers apply.
+GOSEC_PLATFORMS ?= darwin windows
+gosec-platforms: tools
+	@bin="$$(mktemp -d)"; trap 'rm -rf "$$bin"' EXIT; \
+	go build -o "$$bin/gosec-check" ./tools/gosec-check || exit 1; \
+	for os in $(GOSEC_PLATFORMS); do \
+		echo "gosec: GOOS=$$os"; \
+		GOOS=$$os "$$bin/gosec-check" || exit 1; \
+	done
 
 # govulncheck-platforms runs the scan again as each other operating system a
 # release ships for (tools/release), since govulncheck reads only the files

@@ -106,9 +106,11 @@ jobs:
         include:
           - os: ubuntu-24.04
             required: true
-          - os: macos-latest
+          # Named images, not macos-latest or windows-latest, which move to a
+          # new release on GitHub's schedule; newest-runners runs on those.
+          - os: macos-26
             required: true
-          - os: windows-latest
+          - os: windows-2025
             required: false
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ !matrix.required }}
@@ -235,7 +237,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: macos-latest
+    runs-on: macos-26
     continue-on-error: true
     timeout-minutes: 60
     env:
@@ -564,12 +566,44 @@ jobs:
       - name: make govulncheck-platforms
         run: make govulncheck-platforms
 
+  newest-runners:
+    # The ci job's macOS and Windows checks, and a build on Linux, on the
+    # images GitHub's -latest labels name today. The jobs above run on named
+    # images, so a new release cannot turn a pull request red unannounced;
+    # this job meets it first, on the schedule, and a failure here opens the
+    # alert's issue. When it passes on a newer image than the jobs above
+    # name, move them to it on purpose.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.packages == '')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      - name: Name the image
+        shell: bash
+        run: echo "$ImageOS $ImageVersion" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: build + vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: monitor-test
+        if: runner.os != 'Windows'
+        run: make monitor-test
+      - name: monitor-test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python -B tools/monitor/runtests.py
+
   alert:
     # Says so when a run nobody is watching fails: the schedule's, and main's
     # own after a merge (.github/scripts/ci-alert.sh). The one job here that
     # may write anything, and only issues.
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
-    needs: [ci, fast, containers, coverage, nightly, vulns]
+    needs: [ci, fast, containers, coverage, nightly, vulns, newest-runners]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
