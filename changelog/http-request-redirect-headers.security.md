@@ -1,0 +1,1 @@
+`http.request` no longer sends the headers a task sets, or the Referer, on to another host or port, or from https to http, when it follows a redirect from a URL the task named, and it refuses a redirect to another origin that would send the request body again (a 307 or 308).

@@ -120,10 +120,19 @@ func (h *Handler) doLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A session never outlives the credential it came from: one made from a
+	// token that expires in five minutes ends in five minutes, not after
+	// the default eight hours. A token already past its end makes none.
+	absolute, ok := sessionLifetime(identity, time.Now())
+	if !ok {
+		h.renderLogin(w, r, true, http.StatusUnauthorized)
+		return
+	}
+
 	// Minted only after a credential succeeded, so there is no pre-auth
 	// session to fixate.
 	sessionToken, err := h.cfg.Sessions.Create(r.Context(), identity,
-		session.DefaultIdleTimeout, session.DefaultAbsoluteTimeout)
+		session.DefaultIdleTimeout, absolute)
 	if err != nil {
 		h.serverError(w, r, "create session", err)
 		return
@@ -407,4 +416,19 @@ func verifyPreAuthToken(cookieValue, presented string) bool {
 	}
 	want := preAuthToken(cookieValue)
 	return subtle.ConstantTimeCompare([]byte(want), []byte(presented)) == 1
+}
+
+// sessionLifetime is the absolute lifetime of a session for identity made
+// at now: session.DefaultAbsoluteTimeout, cut to the time left on the
+// credential when that is sooner. It reports false when nothing is left.
+func sessionLifetime(identity *auth.Identity, now time.Time) (time.Duration, bool) {
+	lifetime := session.DefaultAbsoluteTimeout
+	if identity.ExpiresAt.IsZero() {
+		return lifetime, true
+	}
+	left := identity.ExpiresAt.Sub(now)
+	if left <= 0 {
+		return 0, false
+	}
+	return min(lifetime, left), true
 }

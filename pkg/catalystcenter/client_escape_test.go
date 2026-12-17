@@ -98,7 +98,7 @@ func TestNew_KeepsTheBasePathAsWritten(t *testing.T) {
 		{"%2F", false},
 	} {
 		seg := url.PathEscape(tc.segment)
-		c, err := catalystcenter.New(srv.URL+"/"+seg+"/", "admin", "pw")
+		c, err := catalystcenter.New(srv.URL+"/"+seg+"/", "admin", "pw", catalystcenter.WithPlaintextCredentials(true))
 		if tc.refused {
 			if err == nil {
 				t.Errorf("New with base path segment %q = %s, want a refusal", tc.segment, c.BaseURL())

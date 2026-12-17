@@ -30,7 +30,7 @@ func BenchmarkEachDevice(b *testing.B) {
 	for _, size := range sizes {
 		b.Run(size.name, func(b *testing.B) {
 			s := newSandbox(b, size.total, 0)
-			c, err := catalystcenter.New(s.server.URL, "user", "pass")
+			c, err := catalystcenter.New(s.server.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 			if err != nil {
 				b.Fatalf("New: %v", err)
 			}
@@ -74,7 +74,7 @@ func BenchmarkEachDeviceMemoryFlatline(b *testing.B) {
 	)
 
 	s := newSandbox(b, total, 0)
-	c, err := catalystcenter.New(s.server.URL, "user", "pass")
+	c, err := catalystcenter.New(s.server.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		b.Fatalf("New: %v", err)
 	}

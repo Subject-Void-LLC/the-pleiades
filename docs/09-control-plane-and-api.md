@@ -236,7 +236,7 @@ the Runner's name and the order it reports, and a later batch of that attempt mu
 name the same Runner and the same order (where both compare); an earlier attempt
 than the claim's is refused, and a later attempt takes the claim only with an order
 that does not go backwards. A batch that breaks those rules is dropped and logged.
-The Runner's name is now enforced by the broker (0.5.0): a Runner credential is
+The Runner's name is now enforced by the broker (0.4.0): a Runner credential is
 signed by the account's runner scope, whose template lets it publish only on
 subjects carrying its own name, and the consumers refuse a batch whose subject
 names another Runner than its label. What the broker does not check is the

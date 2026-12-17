@@ -123,6 +123,13 @@ func (i *Issuer) Evaluator() auth.Evaluator {
 // well-formed *auth.Identity should be able to make signing fail.
 func (i *Issuer) Token(t testing.TB, id *auth.Identity) string {
 	t.Helper()
+	return i.TokenUntil(t, id, time.Now().Add(defaultTTL))
+}
+
+// TokenUntil is Token with an exp claim of expires, for a test whose
+// subject is what a token's end bounds.
+func (i *Issuer) TokenUntil(t testing.TB, id *auth.Identity, expires time.Time) string {
+	t.Helper()
 
 	scopes := make([]string, len(id.Scopes))
 	for idx, s := range id.Scopes {
@@ -135,7 +142,7 @@ func (i *Issuer) Token(t testing.TB, id *auth.Identity) string {
 		"scopes": scopes,
 		"iss":    i.issuer,
 		"aud":    i.audience,
-		"exp":    time.Now().Add(defaultTTL).Unix(),
+		"exp":    expires.Unix(),
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(i.secret)
 	if err != nil {

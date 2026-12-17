@@ -42,6 +42,7 @@ import (
 type fakeContext struct {
 	secrets map[string]string
 	facts   map[string]interface{}
+	stats   map[string]interface{}
 
 	// failFact names the one fact whose emission fails, so a test can
 	// reach the branch where the controller answered and storing what it
@@ -54,13 +55,13 @@ type fakeContext struct {
 var errEmitting = errors.New("storing the fact failed")
 
 func newFakeContext(secrets map[string]string) *fakeContext {
-	return &fakeContext{secrets: secrets, facts: map[string]interface{}{}}
+	return &fakeContext{secrets: secrets, facts: map[string]interface{}{}, stats: map[string]interface{}{}}
 }
 
 func (c *fakeContext) InjectSecrets() map[string]string { return c.secrets }
 
 func (c *fakeContext) SetStat(key string, value interface{}) error {
-	c.facts[key] = value
+	c.stats[key] = value
 	return nil
 }
 
@@ -154,6 +155,8 @@ func newController(t *testing.T, baseURL string) pkginv.InventoryItem {
 		Type: "catalyst_center",
 		Properties: map[string]pkginv.PropertyValue{
 			"catalyst_base_url": baseURL,
+			// The replayed controller is a plain http test server.
+			"http_allow_plaintext_credentials": true,
 		},
 		Capabilities: []capability.Name{capability.NameCatalystAPI},
 		State:        pkginv.StateActive,

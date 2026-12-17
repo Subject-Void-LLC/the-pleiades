@@ -139,6 +139,7 @@ func (h *Handler) Routes() http.Handler {
 
 	r.Use(h.securityHeaders)
 	r.Use(h.refuseDotSegments)
+	r.Use(boundBodies)
 
 	// Unauthenticated: the login page and the assets needed to render it.
 	r.Handle("/static/*", http.StripPrefix(path.Join(h.cfg.Prefix, "static"), static.Handler("")))

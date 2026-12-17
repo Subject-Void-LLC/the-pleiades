@@ -13,6 +13,7 @@ import (
 
 	"github.com/Subject-Void-LLC/the-pleiades/internal/engine"
 	"github.com/Subject-Void-LLC/the-pleiades/internal/inventory"
+	"github.com/Subject-Void-LLC/the-pleiades/internal/termsafe"
 	"github.com/Subject-Void-LLC/the-pleiades/internal/validate"
 )
 
@@ -202,7 +203,7 @@ func buildCheck(builder *engine.Builder, path string) runbookCheck {
 func reportOne(check runbookCheck) error {
 	switch {
 	case check.skip != "":
-		fmt.Printf("%s: skipped, %s\n", check.path, check.skip)
+		fmt.Printf("%s: skipped, %s\n", termsafe.EscapeLine(check.path), termsafe.EscapeLine(check.skip))
 		return fmt.Errorf("no runbook to validate")
 	case check.err != nil:
 		return fmt.Errorf("failed to %s from %s: %w", check.stage, check.path, check.err)
@@ -222,30 +223,30 @@ func reportMany(checks []runbookCheck) error {
 		switch {
 		case check.skip != "":
 			skipped++
-			fmt.Printf("%s: skipped, %s\n", check.path, check.skip)
+			fmt.Printf("%s: skipped, %s\n", termsafe.EscapeLine(check.path), termsafe.EscapeLine(check.skip))
 		case check.err != nil:
 			checked++
 			failed++
-			fmt.Printf("%s: failed to %s: %v\n", check.path, check.stage, check.err)
+			fmt.Printf("%s: failed to %s: %s\n", termsafe.EscapeLine(check.path), check.stage, termsafe.EscapeLine(check.err.Error()))
 		case check.report.HasErrors():
 			checked++
 			failed++
 			// The findings sit under their runbook, indented, so each
 			// one reads as belonging to the path above it.
-			fmt.Printf("%s:\n", check.path)
+			fmt.Printf("%s:\n", termsafe.EscapeLine(check.path))
 			for _, line := range strings.Split(strings.TrimSuffix(check.report.String(), "\n"), "\n") {
 				fmt.Printf("  %s\n", line)
 			}
 		default:
 			checked++
 			if len(check.report.Warnings) == 0 {
-				fmt.Printf("%s: no issues found\n", check.path)
+				fmt.Printf("%s: no issues found\n", termsafe.EscapeLine(check.path))
 				continue
 			}
 			warned++
-			fmt.Printf("%s: no issues found, %d %s\n", check.path, len(check.report.Warnings), plural(len(check.report.Warnings), "warning", "warnings"))
+			fmt.Printf("%s: no issues found, %d %s\n", termsafe.EscapeLine(check.path), len(check.report.Warnings), plural(len(check.report.Warnings), "warning", "warnings"))
 			for _, w := range check.report.Warnings {
-				fmt.Printf("  [warning] %s: %s\n", w.RuleName, w.Message)
+				fmt.Printf("  [warning] %s\n", w.Line())
 			}
 		}
 	}

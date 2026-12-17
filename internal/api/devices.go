@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -515,12 +516,31 @@ const maxRequestBodyBytes = 64 << 10
 // not. A single JSON value is required, so trailing garbage after a valid
 // object is an error rather than data nobody reads.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	return decodeJSONWithin(w, r, dst, maxRequestBodyBytes)
+	return decodeBody(w, r, dst, maxRequestBodyBytes, false)
+}
+
+// decodeOptionalJSON is decodeJSON for a route whose body may be left out,
+// leaving dst as it is when there is none. Whether a body was sent is read
+// from the body itself, never from Content-Length alone: a chunked HTTP/1.1
+// request or an HTTP/2 one with no content-length header reports -1, and a
+// route that took anything but 0 as "no body" once dropped a launch's
+// overrides and ran a requested check for real.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+	return decodeBody(w, r, dst, maxRequestBodyBytes, true)
 }
 
 // decodeJSONWithin is decodeJSON with a bound of its own, for the one body
 // that carries a document (a kubeconfig import) rather than a few fields.
 func decodeJSONWithin(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	return decodeBody(w, r, dst, limit, false)
+}
+
+// decodeBody is decodeJSON's one implementation. With optional set, a body
+// that holds nothing at all is no body and reports true.
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any, limit int64, optional bool) bool {
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		if mediaType, _, err := mime.ParseMediaType(ct); err != nil || mediaType != "application/json" {
 			RespondError(w, r, http.StatusUnsupportedMediaType, "expected application/json")
@@ -533,6 +553,9 @@ func decodeJSONWithin(w http.ResponseWriter, r *http.Request, dst any, limit int
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(dst); err != nil {
+		if optional && errors.Is(err, io.EOF) {
+			return true
+		}
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			RespondError(w, r, http.StatusRequestEntityTooLarge, "request body too large")

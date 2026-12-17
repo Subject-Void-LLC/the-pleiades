@@ -1,8 +1,11 @@
 package catalystcenter
 
 import (
+	"strings"
+
 	"github.com/Subject-Void-LLC/the-pleiades/internal/inventory/record"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/catalystcenter"
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/httpapi"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/inventory"
 )
 
@@ -53,17 +56,25 @@ const roleManaged = "managed_device"
 // controller reports, because the controller has no entry in its own device
 // inventory to take an ID from. The URL is stable for a given deployment,
 // which is what a DeviceID has to be.
+//
+// A client exists for an http:// base URL only when the sync was allowed to
+// sign in over it (SettingAllowPlaintextCredentials), so such a controller's
+// record allows it too, and net.catalyst.* tasks warn of it on every run.
 func controllerRecord(baseURL string) record.Record {
+	props := map[string]inventory.PropertyValue{
+		propCatalystRole: roleController,
+		propBaseURL:      baseURL,
+		propHost:         hostFromURL(baseURL),
+		propIP:           hostFromURL(baseURL),
+	}
+	if strings.HasPrefix(baseURL, "http://") {
+		props[httpapi.AllowPlaintextCredentialsProperty] = true
+	}
 	return record.Record{
-		ID:   inventory.DeviceID("catalyst-center:" + baseURL),
-		Name: controllerName(baseURL),
-		Properties: map[string]inventory.PropertyValue{
-			propCatalystRole: roleController,
-			propBaseURL:      baseURL,
-			propHost:         hostFromURL(baseURL),
-			propIP:           hostFromURL(baseURL),
-		},
-		Tags: []inventory.Tag{"catalyst_center"},
+		ID:         inventory.DeviceID("catalyst-center:" + baseURL),
+		Name:       controllerName(baseURL),
+		Properties: props,
+		Tags:       []inventory.Tag{"catalyst_center"},
 	}
 }
 

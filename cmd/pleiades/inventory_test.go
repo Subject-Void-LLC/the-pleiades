@@ -192,7 +192,7 @@ func TestRunInventorySync_WritesInventory(t *testing.T) {
 	out := captureStdout(t, func() {
 		err := runInventorySync([]string{
 			"--plugin", "catalyst_center",
-			"--endpoint", srv.URL,
+			"--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true",
 			"--dir", dir,
 		})
 		if err != nil {
@@ -221,7 +221,7 @@ func TestRunInventorySync_AdoptsAHandAddedDeviceOnlyWhenNamed(t *testing.T) {
 	sync := func(extra ...string) string {
 		t.Helper()
 		return captureStdout(t, func() {
-			if err := runInventorySync(append([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir}, extra...)); err != nil {
+			if err := runInventorySync(append([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir}, extra...)); err != nil {
 				t.Fatalf("inventory sync %v: %v", extra, err)
 			}
 		})
@@ -245,7 +245,7 @@ func TestRunInventorySync_AdoptsAHandAddedDeviceOnlyWhenNamed(t *testing.T) {
 	if plugin, host := owner(); plugin != "catalyst_center" || host != "10.0.0.1" {
 		t.Errorf("after --adopt sw1: owner %q, host %s", plugin, host)
 	}
-	if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir, "--adopt", " "}); err == nil {
+	if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir, "--adopt", " "}); err == nil {
 		t.Error("an empty --adopt was accepted")
 	}
 }
@@ -261,7 +261,7 @@ func TestRunInventorySync_ReadOnlyIsADryRun(t *testing.T) {
 	out := captureStdout(t, func() {
 		err := runInventorySync([]string{
 			"--plugin", "catalyst_center",
-			"--endpoint", srv.URL,
+			"--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true",
 			"--read-only",
 			"--dir", dir,
 		})
@@ -298,7 +298,7 @@ func TestRunInventorySync_ReadOnlyStillListsWhatNeedsReview(t *testing.T) {
 		`"softwareType":"NX-OS","softwareVersion":"10.3","reachabilityStatus":"Reachable","collectionStatus":"Managed"}]}`)
 
 	out := captureStdout(t, func() {
-		if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--read-only", "--dir", dir}); err != nil {
+		if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--read-only", "--dir", dir}); err != nil {
 			t.Fatalf("inventory sync --read-only: %v", err)
 		}
 	})
@@ -314,7 +314,7 @@ func TestRunInventorySync_ReadOnlyStillListsWhatNeedsReview(t *testing.T) {
 func TestRunInventorySync_IsIdempotent(t *testing.T) {
 	dir := newSyncProject(t)
 	srv := fakeController(t)
-	args := []string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir}
+	args := []string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir}
 
 	if err := runInventorySync(args); err != nil {
 		t.Fatalf("first sync: %v", err)
@@ -360,7 +360,7 @@ func TestRunInventorySync_ReportsQuarantinedDevices(t *testing.T) {
 	out := captureStdout(t, func() {
 		err := runInventorySync([]string{
 			"--plugin", "catalyst_center",
-			"--endpoint", srv.URL,
+			"--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true",
 			"--dir", dir,
 		})
 		if err != nil {

@@ -21,9 +21,11 @@ package catalyst
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/capability"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/catalystcenter"
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/httpapi"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/inventory"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/sdk"
 )
@@ -83,8 +85,28 @@ func clientForDevice(rc sdk.RunbookContext, device inventory.InventoryItem, para
 	if boolParam(params, paramInsecureSkipVerify) {
 		opts = append(opts, catalystcenter.WithInsecureSkipVerify(true))
 	}
+	// An http:// controller is signed in to only when its record says so,
+	// and every task that does is warned about it.
+	plaintext := false
+	if p, ok := device.(interface{ CatalystAllowPlaintextCredentials() bool }); ok && p.CatalystAllowPlaintextCredentials() {
+		plaintext = true
+		opts = append(opts, catalystcenter.WithPlaintextCredentials(true))
+	}
 
-	return catalystcenter.New(baseURL, username, secrets[secretPassword], opts...)
+	client, err := catalystcenter.New(baseURL, username, secrets[secretPassword], opts...)
+	if err != nil {
+		return nil, err
+	}
+	// The warning names the client's own normalized URL, never the record's
+	// text, which could carry a user and password.
+	if plaintext && strings.HasPrefix(client.BaseURL(), "http://") {
+		warning := fmt.Sprintf("device %q: the Catalyst Center login and token cross %s readable, because the record sets %s", device.Name(), client.BaseURL(), httpapi.AllowPlaintextCredentialsProperty)
+		if err := sdk.RecordWarnings(rc, []string{warning}); err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+	}
+	return client, nil
 }
 
 // boolParam reads a boolean task parameter, treating a missing or

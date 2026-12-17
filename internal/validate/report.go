@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Subject-Void-LLC/the-pleiades/internal/termsafe"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/inventory"
 )
 
@@ -55,23 +56,34 @@ func (r Report) HasErrors() bool {
 
 // String renders the report for the CLI surface: the findings, or that
 // there are none, then the warnings, then the routes.
+//
+// Every value is escaped onto one line (termsafe.EscapeLine): a message
+// quotes the runbook under review, which is often somebody else's, and a
+// key or name in it holding an escape sequence or a newline must not clear
+// the screen or print a line that looks like the report's own.
 func (r Report) String() string {
 	var b strings.Builder
 	if len(r.Findings) == 0 {
 		b.WriteString("validate: no issues found\n")
 	}
 	for _, f := range r.Findings {
-		fmt.Fprintf(&b, "[%s] node %q: %s\n", f.RuleName, f.Node, f.Message)
+		fmt.Fprintf(&b, "[%s] node %q: %s\n", termsafe.EscapeLine(f.RuleName), f.Node, termsafe.EscapeLine(f.Message))
 	}
 	for _, w := range r.Warnings {
-		fmt.Fprintf(&b, "[warning] %s: %s\n", w.RuleName, w.Message)
+		fmt.Fprintf(&b, "[warning] %s\n", w.Line())
 	}
 	for _, rt := range r.Routes {
 		device := rt.DeviceName
 		if device == "" {
 			device = string(rt.Device)
 		}
-		fmt.Fprintf(&b, "[route] node %q on %s: %s, %s\n", rt.Node, device, rt.Transport, rt.Detail)
+		fmt.Fprintf(&b, "[route] node %q on %s: %s, %s\n", rt.Node, termsafe.EscapeLine(device), termsafe.EscapeLine(rt.Transport), termsafe.EscapeLine(rt.Detail))
 	}
 	return b.String()
+}
+
+// Line is a warning as the report prints it after "[warning] ": its rule
+// and message, escaped onto one line as String escapes them.
+func (f Finding) Line() string {
+	return termsafe.EscapeLine(f.RuleName) + ": " + termsafe.EscapeLine(f.Message)
 }

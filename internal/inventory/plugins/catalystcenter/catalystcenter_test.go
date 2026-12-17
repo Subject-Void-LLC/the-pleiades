@@ -132,6 +132,7 @@ func connect(t *testing.T, srv *httptest.Server, readOnly bool) *catalystcenter.
 		Endpoint: srv.URL,
 		ReadOnly: readOnly,
 		PageSize: 2,
+		Settings: map[string]string{catalystcenter.SettingAllowPlaintextCredentials: "true"},
 	}
 	if err := p.Connect(context.Background(), cfg); err != nil {
 		t.Fatalf("Connect: %v", err)
@@ -433,8 +434,20 @@ func TestConnect_Rejects(t *testing.T) {
 			wantErr: "credential store",
 		},
 		{
-			name:    "wrong password",
+			name:    "http without the setting allowing it",
 			cfg:     syncplugin.Config{Name: catalystcenter.Name, Endpoint: srv.URL},
+			store:   staticStore{credential.Credential{Username: "devnetuser", Password: "secret"}},
+			wantErr: "use https",
+		},
+		{
+			name:    "a setting that is not true or false",
+			cfg:     syncplugin.Config{Name: catalystcenter.Name, Endpoint: srv.URL, Settings: map[string]string{catalystcenter.SettingAllowPlaintextCredentials: "yes"}},
+			store:   staticStore{credential.Credential{Username: "devnetuser", Password: "secret"}},
+			wantErr: "must be true or false",
+		},
+		{
+			name:    "wrong password",
+			cfg:     syncplugin.Config{Name: catalystcenter.Name, Endpoint: srv.URL, Settings: map[string]string{catalystcenter.SettingAllowPlaintextCredentials: "true"}},
 			store:   staticStore{credential.Credential{Username: "devnetuser", Password: "wrong"}},
 			wantErr: "connecting to",
 		},

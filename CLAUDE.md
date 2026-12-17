@@ -85,8 +85,8 @@ pre-1.0 project and the honest state is not what the docs' introductions might i
   `compat.go`, refused by `guard.go` while an older Controller's heartbeat is live, and the schema itself refuses a
   pre-sealing build's writes), so Controllers cannot be rolled one at a time across it; and the facts key is changed by
   setting the old one as `PLEIADES_FACTS_DIGEST_KEY_PREVIOUS`, which re-keys each device's history in one transaction
-  (`internal/facts/entstore/rekey.go`). A device whose history does not verify is refused under the new key, with no
-  repair tool yet.
+  (`internal/facts/entstore/rekey.go`). A device whose history does not verify is refused under the new key until it is
+  repaired: `controller facts inspect` reports each device's state and its repairs act on one (#220).
 - **Module catalog: 273 registered FQCNs; 271 implemented, 2 declared-not-implemented (2026-11-16).** These counts
   and every per-method status come from the generated
   `docs/reference/schemas/module-catalog.json`, which `tools/gendocs` builds from the real registry
@@ -920,9 +920,9 @@ sync plugins remain `internal/`-only (see `docs/11-extending-pleiades.md`).
 Front Controller pattern: every route passes through tracing, metrics, structured
 logging, rate limiting, authentication, then scope authorization, before its handler
 runs. The route table (`internal/apispec`) is the single source both the real router and
-the generated OpenAPI doc build from - but nothing enforces that `cmd/controller`'s
-hand-written route registrations cover every `apispec.Endpoints` entry; a route added to
-the spec but never mounted fails silently (404) rather than at build time.
+the generated OpenAPI doc build from, and `apispec.Routes` refuses to start the router when
+an `apispec.Endpoints` entry has no handler or a handler has no entry, so a route added to
+the spec but never mounted fails at startup rather than answering 404.
 
 Two independent authorization mechanisms, easy to conflate:
 1. **Scope check**: a route's required scope (e.g. `runbook:execute`) against the JWT's

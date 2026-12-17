@@ -365,7 +365,7 @@ func (d *Dispatcher) serveLaunch(w http.ResponseWriter, r *http.Request, check b
 	}
 
 	var body launchRequestDTO
-	if r.ContentLength > 0 && !decodeJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 
