@@ -14,7 +14,7 @@ import (
 // "this platform does not report POSIX owner and group ids" skip beside
 // it -- a runtime guard for a compile-time problem. syscall.Stat_t does
 // not merely go unpopulated on Windows, it does not exist there at all,
-// so `go vet ./...` on CI's windows-latest leg failed to type-check this
+// so `go vet ./...` on CI's Windows leg failed to type-check this
 // whole test package (FAILURE_PATTERNS.md's platform-suffix family: the
 // build tag is the only thing that can express "this type is not on every
 // GOOS"). The ok return keeps every caller's existing skip meaningful on

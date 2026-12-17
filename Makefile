@@ -1337,14 +1337,18 @@ govulncheck: tools
 # a _darwin.go or _windows.go file, or one behind a unix or windows build
 # tag, is not in the Linux build gosec reads. The checker is built for this
 # machine first, so GOOS reaches only the scan: go run with GOOS set builds
-# the other system's binary and tries to run it. The same waivers apply.
+# the other system's binary and tries to run it. The same waivers apply,
+# and a waiver no finding of a scan matches fails that scan as stale, so a
+# finding in a file only one system builds cannot be waived yet (a waiver
+# would need a goos field first).
 GOSEC_PLATFORMS ?= darwin windows
 gosec-platforms: tools
-	@bin="$$(mktemp -d)"; trap 'rm -rf "$$bin"' EXIT; \
+	@echo "gosec-platforms: building the checker for this machine"; \
+	bin="$$(mktemp -d)"; trap 'rm -rf "$$bin"' EXIT; \
 	go build -o "$$bin/gosec-check" ./tools/gosec-check || exit 1; \
 	for os in $(GOSEC_PLATFORMS); do \
 		echo "gosec: GOOS=$$os"; \
-		GOOS=$$os "$$bin/gosec-check" || exit 1; \
+		GOOS=$$os CGO_ENABLED=0 "$$bin/gosec-check" || exit 1; \
 	done
 
 # govulncheck-platforms runs the scan again as each other operating system a
@@ -1488,7 +1492,7 @@ GATE_START_COMMIT := $(shell git rev-parse HEAD 2>/dev/null)
 GATE_START_CLEAN := $(shell test -z "$$(git status --porcelain 2>/dev/null)" && echo yes || echo no)
 endif
 
-ci: build devtools vet fmt tidy-check test-full test-repeat gosec govulncheck coverage-measured docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
+ci: build devtools vet fmt tidy-check test-full test-repeat gosec gosec-platforms govulncheck coverage-measured docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
 	@echo "ci: all checks passed"
 	@go run ./tools/gatereceipt write --target ci --started-at "$(GATE_START_COMMIT)" --started-clean "$(GATE_START_CLEAN)"
 
@@ -1534,7 +1538,7 @@ ci-remote: $(CI_REMOTE_STATIC) govulncheck
 # tools/gatereceipt, which .githooks/pre-push verifies; the hook does not
 # run the gate itself (CLAUDE.md says why). The pull-request CI jobs apply
 # the same rule; ci and the nightly job do not.
-push-gate: build devtools vet fmt tidy-check push-gate-full test-repeat gosec govulncheck coverage-measured docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
+push-gate: build devtools vet fmt tidy-check push-gate-full test-repeat gosec gosec-platforms govulncheck coverage-measured docs-lint docs-gen-check schema-compat helm-lint templ-gen-check workflow-lint monitor-test
 	@echo "push-gate: all checks passed (a failure listed above as passing when re-run alone was tolerated as contention; one that recurs run after run is not contention)"
 	@go run ./tools/gatereceipt write --target push-gate --started-at "$(GATE_START_COMMIT)" --started-clean "$(GATE_START_CLEAN)"
 

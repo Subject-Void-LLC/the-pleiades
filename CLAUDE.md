@@ -452,9 +452,10 @@ coverage-measured` over the numbers those jobs uploaded, which runs and fails ra
 being skipped when one of them failed, since GitHub counts a skipped required check as
 passed), `nightly` (`make test-full`, strict, no tolerance), `vulns`
 (`make govulncheck` on the schedule, since an advisory lands without any code changing), `newest-runners`
-(on the schedule, build, vet and the monitor tests on the images `ubuntu-latest`, `macos-latest` and `windows-latest`
-name today, while every other job runs on a named image such as `macos-26`, so a new runner image warns through
-`alert` before it can turn a pull request red), `required`
+(on the schedule, build, vet and the monitor tests only, on the images `ubuntu-latest`, `macos-latest` and
+`windows-latest` name today, while every other job runs on a named image such as `macos-26`; it fails when
+`macos-latest` or `windows-latest` is newer than the pins, and its failures open their own issue through
+`alert-runners`, so the pins move on purpose rather than when GitHub moves a label), `required`
 (passes only when `ci`, `fast`, `containers` and `coverage` did: the one check a merge rule needs to name;
 a run that skips it names it something else, since GitHub takes a skipped check as passed), `alert`
 (`.github/scripts/ci-alert.sh`: an issue opened when the scheduled run or `main`'s own fails, and closed
