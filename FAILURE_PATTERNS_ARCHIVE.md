@@ -34510,3 +34510,75 @@ stopped, and `ci-alert.sh` treated that as no news.
 **Fix.** A canceled job counts as failed on the schedule and on main, where nothing but a person cancels a run.
 
 **Lesson.** For a watcher, every result that is not a pass is news until shown otherwise.
+
+## 1391. A confined external Collection could reach a container engine through its socket (fixed)
+
+**Symptom.** None seen: found by a security review on 2026-12-16 and proven by a program that connected.
+
+**Root cause.** Confinement was built from Landlock's file rights. Connecting to a Unix socket by its path opens no
+file, so no rule covered it, at any ABI in use. Whoever reaches a container engine's socket can mount any file on the
+host, so one connection undid every file rule. The tests tried only opens and a signal.
+
+**Fix.** A seccomp filter beside Landlock refuses `socket(AF_UNIX)`, a datagram `socketpair` (which can be aimed at
+another socket after it is made), io_uring and 32-bit calls. `TestConfinement_AProgramCannotReachALocalSocket` and
+`TestConfinement_EveryWayRoundTheFilterIsShut` each have an unconfined control that connects.
+
+**Searched.** By "socket", "Landlock" and "confine": 251 and 254 are about files and `/proc`.
+
+**Lesson.** A file rule is not a rule about who can read a file. Ask which services would read it on request.
+
+## 1392. On Linux 5.13 to 6.1 a confined program could empty a file it could not read (fixed)
+
+**Symptom.** None seen: the same review.
+
+**Root cause.** Landlock has a truncate right only from ABI 3, and the loader accepted ABI 1. `truncate(2)` opens
+nothing, and an open with `O_TRUNC` and access mode 0 or 3 asks Landlock for no right to write.
+
+**Fix.** The filter refuses those calls below ABI 3, and answers `openat2`, whose flags a filter cannot read, as
+missing. The tests hold Landlock to ABI 2 and compare with an unconfined control.
+
+**Lesson.** Accepting an older version of a kernel feature means listing what it does not yet do.
+
+## 1393. A process an external Collection started outlived its call (fixed)
+
+**Symptom.** None seen: the same review. A program's child in a session of its own kept running, with the device's
+credential in memory and the network open, after the task had reported success.
+
+**Root cause.** Only the program itself was waited for and signaled. A process group would not have helped: `setsid`
+leaves it.
+
+**Fix.** Each run has a supervisor, this executable run again as a child subreaper outside the program's confinement.
+It is handed every orphan, and kills and reaps until it has no child, when the program ends, is canceled, or its
+caller dies.
+
+**What review found in the first version.** (1) The supervisor confined a thread of its own to start the program from.
+Landlock judges a signal by the thread it is aimed at, so for a moment the program could kill its supervisor. A separate
+launcher now confines itself and becomes the program. (2) Killing a generation at a time lost to a chain of 1,500
+processes. From ABI 6 one `kill(-1)` from a thread whose domain holds only the program ends all of them. (3) A program
+that used up the user's processes crashed the supervisor, whose runtime could not start a thread; it starts them first
+now. (4) A cancel before the program started said something might still run. (5) `prlimit` on
+the supervisor, with a processor time limit of nothing, ends it and sends no signal; the filter refuses it for another process.
+
+**Lesson.** A child is not its tree. Where what it starts must end too, something has to inherit the orphans, and that
+something is itself a target. Kill by process ID only what you have not yet reaped: a grandchild's ID may be a stranger's.
+
+## 1394. `pleiades collection approve` ran the program before asking (fixed)
+
+**Symptom.** None seen: the same review. Looking at an unknown program in order to decide ran it.
+
+**Root cause.** The question came after `describe`, which is how the methods it shows are learned.
+
+**Fix.** The file and its digest are shown and a first question asked before anything runs, and only the build that was
+shown may run. `TestRunCollectionApprove_AsksBeforeItRunsAnything` holds it.
+
+**Lesson.** A consent question belongs before the first thing it is consent for.
+
+## 1395. Two approvals at once kept one, so a revoked build could come back (fixed)
+
+**Symptom.** None seen: the same review. Of 16 approvals made at once, some were lost.
+
+**Root cause.** Approve and Revoke each read the list and replaced it, with no lock between them.
+
+**Fix.** Both hold an exclusive lock on a file beside the list, since the list itself is replaced by every write.
+
+**Lesson.** An atomic rename protects readers. Writers that read first need a lock.

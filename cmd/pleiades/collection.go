@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -12,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -74,8 +74,9 @@ func collectionsDir() (string, error) {
 }
 
 // runCollectionApprove approves a build of one program. Without --digest
-// it first runs the program's describe, confined, and shows its digest
-// and every method it says it provides, then asks, unless --yes. With
+// it shows the file and its digest and asks before running anything, since
+// describing a program runs it. It then runs that build's describe, confined,
+// shows every method it says it provides, and asks again. --yes answers both. With
 // --digest it records that build without running anything, for an image
 // build that installs the program later, or a rolling upgrade that
 // approves the next build before it arrives.
@@ -93,8 +94,22 @@ func runCollectionApprove(args []string) error {
 	}
 
 	if *digest == "" {
+		if err := loader.Available(); err != nil {
+			return err
+		}
+		shown, err := loader.ProgramDigest(dir, program)
+		if err != nil {
+			return err
+		}
+		if !*yes {
+			fmt.Printf("file:    %s\ndigest:  %s\n", termsafe.EscapeLine(filepath.Join(dir, program)), shown)
+			if !confirm("Showing what it provides runs this program, confined. Run it? [y/N] ") {
+				return errors.New("not approved, and nothing was run")
+			}
+		}
 		found, desc, err := loader.Inspect(context.Background(), dir, program, loader.Options{
 			EngineVersion: version,
+			OnlyDigest:    shown,
 			Logger:        slog.New(slog.NewTextHandler(os.Stderr, redact.Shared().HandlerOptions(slog.LevelWarn))),
 		})
 		if err != nil {
@@ -170,8 +185,19 @@ func orNone(s string) string {
 // approvalPrompt is yes. No answer is no.
 func confirm(question string) bool {
 	fmt.Print(question)
-	answer, _ := bufio.NewReader(approvalPrompt).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(answer)) {
+	// A byte at a time: a buffered reader would take the next question's
+	// answer too when both are piped in.
+	var answer []byte
+	for b := make([]byte, 1); ; {
+		n, err := approvalPrompt.Read(b)
+		if n == 1 && b[0] != '\n' {
+			answer = append(answer, b[0])
+		}
+		if n == 1 && b[0] == '\n' || err != nil {
+			break
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(string(answer))) {
 	case "y", "yes":
 		return true
 	default:
@@ -267,6 +293,7 @@ func describeProtocol(dir string, a loader.Approval) string {
 	}
 	found, desc, err := loader.Inspect(context.Background(), dir, a.Program, loader.Options{
 		EngineVersion: version,
+		OnlyDigest:    a.Digest,
 		Logger:        slog.New(slog.NewTextHandler(os.Stderr, redact.Shared().HandlerOptions(slog.LevelWarn))),
 	})
 	switch {

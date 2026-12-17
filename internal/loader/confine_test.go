@@ -7,15 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Subject-Void-LLC/the-pleiades/internal/testsupport"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/collection"
 )
 
@@ -153,66 +150,12 @@ func TestConfinement_AProgramReachesOnlyWhatItWasHanded(t *testing.T) {
 		if got := stats["signal_parent"]; got == "ok" {
 			t.Error("a confined program signalled the process that started it")
 		}
+		// A signal to one thread ends its whole process, and Landlock judges
+		// each thread by itself.
+		if got := stats["signal_parent_threads"]; got != 0 {
+			t.Errorf("a confined program could signal %v of its supervisor's threads", got)
+		}
 	}
-}
-
-// TestConfinement_NeverOnTheMainThread proves confineAndStart never
-// restricts the process's main thread. A goroutine only rarely lands
-// there, so this does not wait for luck: it runs this test binary again
-// with its main goroutine pinned to the main thread (mainThreadProbe), has
-// that goroutine start a confined program trying to signal its parent,
-// and reads the answer back. Restricting the main thread would put the
-// parent inside the program's own domain, and the signal would land.
-func TestConfinement_NeverOnTheMainThread(t *testing.T) {
-	abi, err := probeLandlock()
-	testsupport.Require(t, "landlock-scoping", err == nil && abi >= 6,
-		fmt.Sprintf("Landlock ABI %d has no signal scoping, which Linux 6.12 added (ABI 6)", abi))
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), mainThreadProbeEnv+"=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("the main-thread probe failed: %v\n%s", err, out)
-	}
-	if got := strings.TrimSpace(string(out)); got != "refused" {
-		t.Fatalf("a program confined from the main thread %s its parent (probe output %q)", got, out)
-	}
-}
-
-// mainThreadProbeEnv switches this test binary into mainThreadProbe.
-const mainThreadProbeEnv = "LOADER_TEST_MAIN_THREAD_PROBE"
-
-// init pins the main goroutine to the main thread, in the probe run only,
-// so TestMain runs mainThreadProbe on that thread and nowhere else.
-func init() {
-	if os.Getenv(mainThreadProbeEnv) != "" {
-		runtime.LockOSThread()
-		testProbes = append(testProbes, mainThreadProbe)
-	}
-}
-
-// mainThreadProbe is the probe run's whole job: from the main thread,
-// start a confined shell that tries to signal this process, and print
-// whether it could.
-func mainThreadProbe() int {
-	if unix.Gettid() != unix.Getpid() {
-		fmt.Println("the probe is not on the main thread")
-		return 1
-	}
-	abi, err := probeLandlock()
-	if err != nil {
-		fmt.Println(err)
-		return 1
-	}
-	cmd := exec.Command("/bin/sh", "-c", "kill -0 $PPID 2>/dev/null && echo signalled || echo refused")
-	cmd.Stdout = os.Stdout
-	errc := make(chan error, 1)
-	confineAndStart(cmd, systemRules, abi, errc)
-	if err := <-errc; err != nil {
-		fmt.Println(err)
-		return 1
-	}
-	_ = cmd.Wait()
-	return 0
 }
 
 // TestConfinement_TheControlReachesEverything runs the same program
@@ -243,6 +186,9 @@ func TestConfinement_TheControlReachesEverything(t *testing.T) {
 	}
 	if got := stats["signal_parent"]; got != "ok" {
 		t.Errorf("unconfined signal_parent = %v, want ok", got)
+	}
+	if got, _ := stats["signal_parent_threads"].(int); got < 2 {
+		t.Errorf("unconfined signal_parent_threads = %v, want several: without that, the confined test proves nothing", stats["signal_parent_threads"])
 	}
 }
 

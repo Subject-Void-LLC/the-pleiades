@@ -54,7 +54,7 @@ func TestCLI_CollectionApproveAsksAndRecords(t *testing.T) {
 	env := map[string]string{"PLEIADES_COLLECTIONS_DIR": collections}
 	dir := t.TempDir()
 
-	out, err := runWithStdin(t, dir, env, "n\n", "collection", "approve", "prompt")
+	out, err := runWithStdin(t, dir, env, "y\nn\n", "collection", "approve", "prompt")
 	if err == nil || !strings.Contains(out, "clitest.prompt.run") || !strings.Contains(out, "not approved") {
 		t.Fatalf("answering n = %v, want the method shown and nothing approved:\n%s", err, out)
 	}
@@ -62,7 +62,7 @@ func TestCLI_CollectionApproveAsksAndRecords(t *testing.T) {
 		t.Fatalf("answering n recorded an approval:\n%s", listed)
 	}
 
-	out, err = runWithStdin(t, dir, env, "y\n", "collection", "approve", "prompt")
+	out, err = runWithStdin(t, dir, env, "y\ny\n", "collection", "approve", "prompt")
 	if err != nil || !strings.Contains(out, "approved prompt (sha256:") {
 		t.Fatalf("answering y = %v:\n%s", err, out)
 	}
@@ -189,7 +189,7 @@ func TestCLI_CollectionApproveEscapesTheProgramsText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, _ := runWithStdin(t, t.TempDir(), map[string]string{"PLEIADES_COLLECTIONS_DIR": collections}, "n\n", "collection", "approve", "evil")
+	out, _ := runWithStdin(t, t.TempDir(), map[string]string{"PLEIADES_COLLECTIONS_DIR": collections}, "y\nn\n", "collection", "approve", "evil")
 	if strings.Contains(out, escape) {
 		t.Errorf("the prompt printed a raw escape character:\n%q", out)
 	}

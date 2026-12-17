@@ -54,9 +54,24 @@
 // this process not dumpable, so its memory and environment are closed to
 // the program even through /proc.
 //
+// Landlock decides which files a program opens, and connecting to a Unix
+// socket opens none. A seccomp filter (seccomp_linux.go) therefore refuses a
+// program any Unix socket but a pair joined to itself, so it cannot have a container engine or the
+// user's systemd act for it, and on Landlock ABI 1 and 2 the ways to empty a
+// file without opening it for writing.
+//
+// Each run has a supervisor (supervise_linux.go), this executable started
+// again outside the program's confinement, which stops every process the
+// program started when the program ends or its caller does. From Landlock ABI 6
+// it does so at one stroke and the program cannot signal it (launch_linux.go);
+// before that a hostile program can kill or outlast it, as one that exhausts the
+// machine's memory still may, and the run says so.
+//
 // Network access is not confined: a method must reach devices on their
-// own ports, which no rule can list in advance. Where Landlock is absent
-// (an older Linux kernel, and every other platform) Load refuses rather
+// own ports, which no rule can list in advance, and so a service on this
+// machine's own TCP ports is reachable too. Nor is what it uses: memory,
+// processes and scratch space have no cap. Where Landlock or the filter is
+// absent (an older Linux kernel, and every other platform) Load refuses rather
 // than running anything unconfined.
 //
 // # What crosses the boundary

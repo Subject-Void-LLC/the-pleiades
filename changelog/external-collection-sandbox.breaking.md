@@ -1,0 +1,1 @@
+`pleiades collection approve` without `--yes` asks two questions, so a script that pipes in one `y` is refused: use `--yes` or `--digest`. An external Collection program can no longer use a Unix socket (a stream `socketpair` still works), make 32-bit system calls, or leave a process running after its call, and none loads on Linux that is neither amd64 nor arm64.

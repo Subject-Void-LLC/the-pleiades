@@ -7,7 +7,6 @@ package loader
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -223,14 +222,6 @@ func (s *sandbox) env() []string {
 		}
 	}
 	return append(env, "TMPDIR="+s.scratch)
-}
-
-// start starts cmd confined to the sandbox's rules.
-func (s *sandbox) start(cmd *exec.Cmd) error {
-	if s.off {
-		return cmd.Start()
-	}
-	return startConfined(cmd, s.rules, s.abi)
 }
 
 // close removes the scratch directory and everything the program left in

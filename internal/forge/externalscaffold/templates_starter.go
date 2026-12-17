@@ -293,8 +293,8 @@ pleiades collection approve {{.BinaryName}}
 ~~~
 
 Nothing in the directory runs until its exact build is approved. The
-approve command shows the build's digest and the methods it provides,
-and asks first. Every rebuild is a new build to approve; on a Runner,
+approve command shows the build's digest, asks before it runs the
+program to list the methods it provides, and asks again to approve. Every rebuild is a new build to approve; on a Runner,
 approve the build by digest where the image is built
 ({{code "pleiades collection approve <program> --digest sha256:<hex>"}}).
 
@@ -305,7 +305,9 @@ that receives device credentials.
 Pleiades runs the program confined, on Linux through Landlock: it can
 read its own directory, the system's libraries and certificates, the
 known_hosts file and a private temporary directory, and nothing else on
-the local disk. If the method needs a local file, grant its directory
+the local disk. It cannot open a Unix socket, so no container engine or
+other local service is in its reach, and every process it starts is
+stopped when its call ends. If the method needs a local file, grant its directory
 with {{code "PLEIADES_COLLECTIONS_READ_PATHS"}}.
 
 Once installed, {{code .Name}} is usable from any runbook, and

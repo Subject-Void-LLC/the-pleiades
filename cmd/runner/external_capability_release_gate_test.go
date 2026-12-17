@@ -58,12 +58,19 @@ func TestExternalCapabilityReleaseGate_TheRunnerHoldsAShippedGrant(t *testing.T)
 		t.Fatal("the loaded example defines no example.notebook")
 	}
 	digest := capability.DefinitionDigest(def)
+	// Each dispatch locks a device ID of its own. A dispatch this test means
+	// to fail is redelivered with backoff, taking the device's lock each time,
+	// so under one shared ID a later dispatch could wait out its contention
+	// delay (30 seconds and more) behind an earlier failure and never finish
+	// inside dispatchEvents' deadline. The device's name stays the same.
+	dispatched := 0
 	dispatchGrants := func(grants ...inventory.Grant) []wire.JobEvent {
 		t.Helper()
+		dispatched++
 		granted := inventory.GrantsProperty(grants)
 		return h.dispatchEvents(t, wire.DispatchPayload{
 			JobID: uuid.New().String(), RunbookID: "notebook",
-			DeviceID: "release-gate-device", DeviceName: "release-gate-device", DeviceHost: h.sshHost, SSHPort: h.sshPort,
+			DeviceID: "release-gate-device-" + strconv.Itoa(dispatched), DeviceName: "release-gate-device", DeviceHost: h.sshHost, SSHPort: h.sshPort,
 			DeviceType: "linux_server",
 			DeviceProperties: map[string]any{
 				"host": h.sshHost, "port": h.sshPort, inventory.GrantedProperty: granted,

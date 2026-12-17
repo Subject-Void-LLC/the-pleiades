@@ -42,6 +42,9 @@ func Revoke(_, _, _ string) (int, error) {
 	return 0, errUnsupported
 }
 
+// Available refuses on this platform, as Load does.
+func Available() error { return errUnsupported }
+
 // Inspect refuses on this platform, as Load does.
 func Inspect(_ context.Context, _, _ string, _ Options) (string, external.Description, error) {
 	return "", external.Description{}, errUnsupported

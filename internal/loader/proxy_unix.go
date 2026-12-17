@@ -200,6 +200,7 @@ type runOutcome struct {
 	canceled error
 	resp     responseRead
 	heldOpen bool
+	left     int // processes the program left behind, all killed
 }
 
 // run starts the program with body on stdin and the response channel as
@@ -237,7 +238,7 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 	if o.beforeStart != nil {
 		o.beforeStart()
 	}
-	startErr := sb.start(cmd)
+	wait, startErr := sb.start(cmd)
 	// The program holds its own copy of the write end now, or never will.
 	// This process's copy must close either way, or the reader would never
 	// see end of file: a pipe reports it only once every writer is gone.
@@ -248,7 +249,7 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 		return out
 	}
 
-	out.runErr = cmd.Wait()
+	out.left, out.runErr = wait()
 	if out.runErr != nil && ctx.Err() != nil {
 		out.canceled = ctx.Err()
 	} else if out.runErr != nil && ictx.Err() != nil {
@@ -264,16 +265,22 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mode, out runOutcome, secrets []string) (wire.ChildResponse, error) {
 	name := fmt.Sprintf("external collection method %q (%s)", fqcn, p.path)
 	stderr := stderrForMessage(redact.Text(secrets, out.stderr.String()))
+	warnLeft(p.opts.Logger, p.path, fqcn, out.left)
 
+	var unstarted notStarted
 	switch {
 	case out.startErr != nil && ctx.Err() != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled before it started: %w", name, ctx.Err())
 	case out.startErr != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s could not be started: %w", name, out.startErr)
+	case errors.Is(out.runErr, errMayStillRun):
+		return wire.ChildResponse{}, fmt.Errorf("%s: %w (stderr: %q)", name, out.runErr, stderr)
 	case out.canceled != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled: %w (stderr: %q)", name, out.canceled, stderr)
 	case out.timedOut:
 		return wire.ChildResponse{}, fmt.Errorf("%s did not finish within %s and was stopped (stderr: %q)", name, p.opts.InvokeTimeout, stderr)
+	case errors.As(out.runErr, &unstarted):
+		return wire.ChildResponse{}, fmt.Errorf("%s could not be started: %s", name, string(unstarted))
 	case out.resp.oversize:
 		return wire.ChildResponse{}, fmt.Errorf("%s wrote a response over the %d-byte limit (stderr: %q)", name, p.opts.MaxResponse, stderr)
 	case out.runErr != nil && !errors.Is(out.runErr, exec.ErrWaitDelay):
@@ -334,6 +341,15 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 		return wire.ChildResponse{Facts: resp.Facts}, resp.Failure(termsafe.EscapeLine(redact.Text(secrets, resp.Error)))
 	}
 	return resp, nil
+}
+
+// warnLeft logs that a run left processes behind, however it ended. what is the
+// method called, or describe.
+func warnLeft(logger *slog.Logger, program, what string, left int) {
+	if left > 0 && logger != nil {
+		logger.Warn("external collection left processes running after its call; they were stopped",
+			"program", program, "call", what, "processes", left)
+	}
 }
 
 // errUnsafeFactKey is decodeResponse's refusal of a stat name.
