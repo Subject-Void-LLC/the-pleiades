@@ -1392,6 +1392,8 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 1386. A canceled open of a forwarded channel sometimes returned the open channel and no error (fixed)
 1387. The row-lock scenario passed without proving the lock when the second update started slowly (fixed)
 1388. One skipped test excused a package from its coverage floor (fixed)
+1389. A branch's test run left a skipped check named `required` on the commit its pull request opens from (fixed before merge)
+1390. The alert for a failed run said nothing when a job ran out of time (fixed before merge)
 
 Each line above is a failure pattern's title only. Full Symptom / Root cause / Fix / Lesson detail lives in [`FAILURE_PATTERNS_ARCHIVE.md`](FAILURE_PATTERNS_ARCHIVE.md), same entry numbers. Scan the index above before debugging anything new; open the matching archive entry only if a title looks relevant.
 

@@ -412,6 +412,7 @@ make coverage-measured # the floors, from the coverage test-full or the CI jobs 
 make test-clean-room # the fast tier in a pinned Go container with no host tools, home or git identity: "works for others"
 make ci-remote       # the static checks: `ci` minus every test target
 make workflow-lint   # actionlint (pinned) over .github/workflows
+make image-lock      # record in tools/testimages/images.lock the exact copy of each tagged test image; MOVE=yes moves them all
 make build            # go build ./...
 make test             # go test ./...
 make test-race        # go test -race ./...   (required before calling anything "verified" per RULE 0)
@@ -440,7 +441,7 @@ jobs `ci` (`make ci-remote` on three operating systems), `fast` (`make ci-fast` 
 and `fast-macos` (the same, in three shards through `make ci-fast FAST_SHARD=k/3`, since a
 macOS runner fits one package at a time and the tier unsplit took 59 of its 60 minutes; advisory
 until it has passed once, and jobs of its own so they cannot decide whether `coverage` runs), `containers` (`make ci-containers`,
-six shards, images restored from a cache keyed on `tools/testimages`' list, with an
+six shards, images restored from a cache keyed on `tools/testimages`' list and its `images.lock`, with an
 optional read-only `DOCKERHUB_TOKEN` and no LocalStack, whose tests skip there as
 `needs localstack`; `tests/e2e` is timed in `tools/testgate/durations.json` test by test and
 dealt to the shards that way, since whole it was fourteen minutes no shard count could beat,
@@ -449,7 +450,11 @@ and a failed e2e test's full, masked Controller and Runner logs are uploaded as
 coverage-measured` over the numbers those jobs uploaded, which runs and fails rather than
 being skipped when one of them failed, since GitHub counts a skipped required check as
 passed), `nightly` (`make test-full`, strict, no tolerance), `vulns`
-(`make govulncheck` on the schedule, since an advisory lands without any code changing), and
+(`make govulncheck` on the schedule, since an advisory lands without any code changing), `required`
+(passes only when `ci`, `fast`, `containers` and `coverage` did: the one check a merge rule needs to name;
+a run that skips it names it something else, since GitHub takes a skipped check as passed), `alert`
+(`.github/scripts/ci-alert.sh`: an issue opened when the scheduled run or `main`'s own fails, and closed
+when one passes), and
 `branch-plan` and `branch-containers`, which only a dispatch with `packages` runs (`make
 ci-branch-plan` checks the packages and sizes the shards with `testgate -shards-for`, then `make
 ci-containers` runs them; see `make branch-containers` below). The

@@ -33,7 +33,7 @@ func TestServedAll_NamesWhatNoRegistryServes(t *testing.T) {
 		"pleiades-test-nonexistent/never-published:0.0.0",
 		"sha256:9f2c0e6a9b2d3c5e7f8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e",
 	} {
-		if err := servedAll([]string{image}); err == nil || !strings.Contains(err.Error(), image) {
+		if err := servedAll(lock{}, []string{image}); err == nil || !strings.Contains(err.Error(), image) {
 			t.Errorf("servedAll(%s) = %v, want it named", image, err)
 		}
 	}
@@ -52,7 +52,7 @@ func TestServedAll_AnImageTheEngineHoldsIsNotLookedUp(t *testing.T) {
 		t.Fatalf("docker import: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "--force", image).Run() })
-	if err := servedAll([]string{image}); err != nil {
+	if err := servedAll(lock{}, []string{image}); err != nil {
 		t.Fatalf("an image the engine holds was looked up: %v", err)
 	}
 }

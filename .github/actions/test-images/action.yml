@@ -37,8 +37,9 @@ runs:
   using: composite
   steps:
     # The images this shard's packages start, read from their source
-    # (tools/testimages) and cached under a key made from that list, so a
-    # changed pin is a new cache entry and an unchanged one is not pulled.
+    # (tools/testimages) and cached under a key made from that list and the
+    # lock file, so a changed pin is a new cache entry and an unchanged one is
+    # not pulled.
     - name: List this shard's images
       shell: bash
       env:
@@ -56,20 +57,25 @@ runs:
     - name: Restore cached images
       id: images
       if: inputs.cache == 'true'
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci/images.tar
-        key: test-images-${{ hashFiles('.ci/images.txt') }}
+        key: test-images-${{ hashFiles('.ci/images.txt', 'tools/testimages/images.lock') }}
     - name: Load cached images
       if: steps.images.outputs.cache-hit == 'true'
       shell: bash
       run: docker load --input .ci/images.tar
     # registry-mirrors is one of the settings the engine rereads on a reload,
-    # and it applies to docker.io alone. A tag is taken as the mirror serves
-    # it; a digest is checked whoever does. Whatever does not arrive is left to
-    # the next step, so nothing here fails the job.
+    # and it applies to docker.io alone. Every image is asked for by digest
+    # (tools/testimages/images.lock), so the mirror cannot serve another.
+    # Whatever does not arrive is left to the next step, so nothing here fails
+    # the job.
+    #
+    # It runs after a cache hit too. An image loaded from a file has its tag and
+    # not its digest, and a test that needs the digest would then pull the tag
+    # itself, from Docker Hub, and get whatever it means that day. The layers are
+    # here already, so this fetches manifests.
     - name: Pull from the Docker Hub mirror, with no login
-      if: steps.images.outputs.cache-hit != 'true'
       shell: bash
       env:
         SHARD: ${{ inputs.shard }}
@@ -125,7 +131,7 @@ runs:
       run: xargs docker save --output .ci/images.tar < .ci/images.txt
     - name: Save the image cache
       if: inputs.cache == 'true' && steps.images.outputs.cache-hit != 'true'
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci/images.tar
-        key: test-images-${{ hashFiles('.ci/images.txt') }}
+        key: test-images-${{ hashFiles('.ci/images.txt', 'tools/testimages/images.lock') }}

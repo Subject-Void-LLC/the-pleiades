@@ -927,10 +927,13 @@ LAB_CHECKS := bsd win
 # PR_CHECK_ALWAYS run whatever the branch changes. internal/testsupport/need
 # is one because its registry test reads every Require call in the module, so
 # a test file changed anywhere can fail it while its own package is unchanged.
+# tools/testimages is one because it holds images.lock to every image the
+# container packages name.
 PR_CHECK_ALWAYS := \
 	github.com/Subject-Void-LLC/the-pleiades/internal/archtest \
 	github.com/Subject-Void-LLC/the-pleiades/internal/testsupport/need \
-	github.com/Subject-Void-LLC/the-pleiades/tools/internal/flakegate
+	github.com/Subject-Void-LLC/the-pleiades/tools/internal/flakegate \
+	github.com/Subject-Void-LLC/the-pleiades/tools/testimages
 # PR_CHECK_PARTS are the parts of pr-check that leave a record, each named
 # as its record is, and the names LEGS takes. LEGS_RUN is what LEGS selects,
 # in this order, with the parts that read another's output added: fast
@@ -1183,6 +1186,15 @@ ci-images:
 	$(ONLY_PACKAGES); \
 	mkdir -p "$$(dirname $(IMAGES))"; \
 	go run ./tools/testimages $(PULL) $$(go run ./tools/testgate -list -shard $(SHARD) $$docker) > $(IMAGES)
+
+# image-lock records, in tools/testimages/images.lock, the exact copy of each
+# test image the source names by a tag alone, so a moved tag changes no test.
+# It adds and drops entries; MOVE=yes also moves every tag to what its registry
+# serves now, which is an upgrade to read and test like any other.
+MOVE ?=
+.PHONY: image-lock
+image-lock:
+	go run ./tools/testimages -lock $(if $(filter yes,$(MOVE)),-move) $(DOCKER_DEPENDENT_PACKAGES)
 
 # workflow-lint checks .github/workflows with the pinned actionlint.
 workflow-lint: tools
