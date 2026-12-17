@@ -116,8 +116,14 @@ func TestRunWarnsAboutAFlooredPackageWithNoStagedTest(t *testing.T) {
 	if hasRule(findings, SeverityWarn, coverageRule) {
 		t.Error("warned although the commit stages a test beside the code")
 	}
+	// The same code and no test, warned about above, gives nothing once the
+	// floor file cannot be read.
+	untested := []stagedEntry{entry("p/p.go", changeModified, "package p\n")}
+	if got := checkCoverageTests(untested, addedLines); len(got) != 1 {
+		t.Fatalf("the code with no test gave %v, want one warning, so this proves nothing", got)
+	}
 	write(t, "coverage-floor.json", "not json\n")
-	if got := checkCoverageTests(nil, addedLines); got != nil {
+	if got := checkCoverageTests(untested, addedLines); got != nil {
 		t.Errorf("an unreadable floor file gave %v", got)
 	}
 }

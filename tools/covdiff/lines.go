@@ -30,17 +30,26 @@ type block struct {
 	Count      int
 }
 
-// parseDiff reads a zero-context unified diff and maps each file it adds lines
-// to, by its new path, to those lines' numbers. A deleted file adds nothing.
-func parseDiff(diff string) map[string]map[int]bool {
+// parseDiff reads a zero-context unified diff, written with the prefixes a/
+// and b/, and maps each file it adds lines to, by its new path, to those
+// lines' numbers. A deleted file adds nothing. A file header it cannot read (a
+// path git quoted) is an error, never a file silently left out, since a file
+// left out reads as one with nothing unreached.
+func parseDiff(diff string) (map[string]map[int]bool, error) {
 	added := map[string]map[int]bool{}
 	file := ""
 	for _, line := range strings.Split(diff, "\n") {
 		switch {
 		case strings.HasPrefix(line, "+++ "):
-			file = ""
-			if name, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			header := strings.TrimSuffix(line, "\t")
+			name, ok := strings.CutPrefix(header, "+++ b/")
+			switch {
+			case header == "+++ /dev/null":
+				file = ""
+			case ok:
 				file = name
+			default:
+				return nil, fmt.Errorf("cannot read the diff header %q", line)
 			}
 		case strings.HasPrefix(line, "@@") && file != "":
 			start, count, ok := hunkNew(line)
@@ -55,7 +64,7 @@ func parseDiff(diff string) map[string]map[int]bool {
 			}
 		}
 	}
-	return added
+	return added, nil
 }
 
 // hunkNew reads the new side of a hunk header, "@@ -12,0 +13,4 @@": its first
@@ -138,10 +147,21 @@ func lineOf(pos string) (int, error) {
 }
 
 // unreached returns the added lines that sit inside a block run zero times,
-// as runs of consecutive lines, sorted by file and line.
+// as runs of consecutive lines, sorted by file and line. A block a profile
+// lists more than once (one per test binary that compiled it) is unrun only
+// when every copy says so.
 func unreached(added map[string]map[int]bool, blocks []block) []span {
-	hit := map[string]map[int]bool{}
+	type key struct {
+		file       string
+		start, end int
+	}
+	runs := map[key]int{}
 	for _, b := range blocks {
+		runs[key{b.File, b.Start, b.End}] += b.Count
+	}
+	hit := map[string]map[int]bool{}
+	for k, count := range runs {
+		b := block{File: k.file, Start: k.start, End: k.end, Count: count}
 		if b.Count != 0 {
 			continue
 		}

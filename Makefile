@@ -741,14 +741,14 @@ ci-containers:
 # cover-changed checks coverage before a commit, where pr-check checks it
 # after one: it tests only the container-free packages holding a changed
 # file (prscope -direct, the working tree against PR_BASE, uncommitted work
-# included), with the gate's own flags through testgate, holds them to
-# their floors (coverage-check -measured -scoped), and names the lines the
-# change adds that no test in their own package runs (tools/covdiff, a second
-# run without the race detector). Importers are left out, since their tests
-# cannot move a changed package's own number. A changed container package is
-# named as not measured here: CI's coverage job checks its floor. It writes
-# $(COVERAGE_DIR)/changed.json, apart from pr-check's records.
-COVER_CHANGED_PARALLELISM ?= 2
+# included), once, with the gate's own flags through testgate, which also
+# keeps the run's statement profile; holds them to their floors
+# (coverage-check -measured -scoped); and, when the tests passed, names the
+# lines the change adds that no test in their own package runs (tools/covdiff
+# reading that profile). Importers are left out, since their tests cannot
+# move a changed package's own number. A changed container package is named
+# as not measured here: CI's coverage job checks its floor. It writes under
+# $(COVERAGE_DIR)/changed/, a directory no other target's glob reads.
 cover-changed:
 	@$(SPLIT_PACKAGES); \
 	scope="$$(go run ./tools/prscope -direct -base $(PR_BASE))" || exit 1; \
@@ -760,10 +760,13 @@ cover-changed:
 	for pkg in $$mine_docker; do echo "cover-changed: $$pkg starts containers, so its floor is not checked here; CI's coverage job checks it"; done; \
 	if [ -z "$$mine_fast" ]; then echo "cover-changed: no container-free package changed against $(PR_BASE)"; exit 0; fi; \
 	echo "cover-changed: $$(echo $$mine_fast | wc -w) container-free package(s) against $(PR_BASE)"; \
-	status=0; mkdir -p $(COVERAGE_DIR); \
-	go run ./tools/testgate -full -coverage-out $(COVERAGE_DIR)/changed.json $$mine_fast || status=1; \
-	go run ./tools/coverage-check -measured -scoped $(COVERAGE_DIR)/changed.json || status=1; \
-	go run ./tools/covdiff -base $(PR_BASE) -p $(COVER_CHANGED_PARALLELISM) $$mine_fast || status=1; \
+	out=$(COVERAGE_DIR)/changed; rm -rf $$out; mkdir -p $$out; \
+	if ! go run ./tools/testgate -full -strict -coverage-out $$out/coverage.json -coverprofile $$out/cover.out $$mine_fast; then \
+		echo "cover-changed: the tests failed, so no floor or line is judged"; exit 1; \
+	fi; \
+	status=0; \
+	go run ./tools/coverage-check -measured -scoped $$out/coverage.json || status=1; \
+	go run ./tools/covdiff -base $(PR_BASE) $$out/cover.out || status=1; \
 	exit $$status
 
 # pr-check is what a pull request's required jobs run, run here before a

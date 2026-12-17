@@ -405,7 +405,7 @@ make ci              # the whole strict gate: build vet fmt test-full test-repea
 make test-full       # the one test pass (Phase 118): -race, -tags integration, -cover, -count=1, strict; records coverage in .coverage/
 make ci-fast         # every container-free package, tolerant, then test-repeat: the fast loop, needs no Docker (a CI job)
 make ci-containers SHARD=k/n  # one shard of the container packages (a CI job)
-make cover-changed   # before a commit: the changed container-free packages' tests, their coverage floors, and the added lines no test of theirs runs (about a minute)
+make cover-changed   # before a commit: the changed container-free packages' tests once, their coverage floors, and the added lines no test of theirs runs (11 to 28 seconds for three to five tool packages here)
 make pr-check        # before every push to a pull request: what its required jobs run, for the packages the branch changes
 make mac-check       # the branch's container-free packages on a real Mac (PLEIADES_MAC in tests/mac/.env), through pleiades; pr-check runs it when a Mac is named
 make bsd-check       # the same on a FreeBSD machine a project manages (tests/bsd/.env), and make win-check on a Windows one (tests/win/.env, no -race); a VM one is started and shut down again around the run, its variable data on a second disk (PLEIADES_BSD_DATA, PLEIADES_WINRM_DATA), and pr-check runs them one at a time beside the Linux passes

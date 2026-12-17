@@ -34,16 +34,18 @@ func TestGoTestArgs(t *testing.T) {
 // TestValidate refuses the combinations with no single meaning.
 func TestValidate(t *testing.T) {
 	for name, o := range map[string]options{
-		"-full and -integration":        {full: true, integration: true},
-		"coverage without the one pass": {coverageOut: "c.json"},
-		"a shard of ./...":              {shard: "1/2"},
-		"-repeat with the one pass":     {repeat: 3, full: true},
-		"a negative repeat":             {repeat: -1},
-		"a negative budget":             {budgetMB: -1},
-		"a commit with no clean":        {commit: strings.Repeat("a", 40)},
-		"a clean with no commit":        {clean: "yes"},
-		"a short commit":                {commit: "abc123", clean: "yes"},
-		"a clean that is not yes or no": {commit: strings.Repeat("a", 40), clean: "maybe"},
+		"-full and -integration":         {full: true, integration: true},
+		"coverage without the one pass":  {coverageOut: "c.json"},
+		"a shard of ./...":               {shard: "1/2"},
+		"-repeat with the one pass":      {repeat: 3, full: true},
+		"a negative repeat":              {repeat: -1},
+		"a negative budget":              {budgetMB: -1},
+		"a commit with no clean":         {commit: strings.Repeat("a", 40)},
+		"a clean with no commit":         {clean: "yes"},
+		"a short commit":                 {commit: "abc123", clean: "yes"},
+		"a clean that is not yes or no":  {commit: strings.Repeat("a", 40), clean: "maybe"},
+		"a profile without the one pass": {coverProfile: "p.out"},
+		"a profile of a shard":           {full: true, coverProfile: "p.out", shard: "1/2", packages: []string{"a"}},
 	} {
 		if err := o.validate(); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -51,6 +53,9 @@ func TestValidate(t *testing.T) {
 	}
 	if err := (options{full: true, coverageOut: "c.json", shard: "1/2", packages: []string{"a"}}).validate(); err != nil {
 		t.Errorf("a full, sharded, measured run was refused: %v", err)
+	}
+	if err := (options{full: true, coverProfile: "p.out", packages: []string{"a"}}).validate(); err != nil {
+		t.Errorf("a full run writing a profile was refused: %v", err)
 	}
 	if err := (options{full: true, commit: strings.Repeat("a", 40), clean: "no"}).validate(); err != nil {
 		t.Errorf("a stamped run was refused: %v", err)

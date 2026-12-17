@@ -50,6 +50,10 @@ type options struct {
 	// coverageOut is where the run's per-package coverage is written, as
 	// JSON, for coverage-check -measured. Empty writes nothing.
 	coverageOut string
+	// coverProfile is where go test writes the run's statement profile
+	// (-coverprofile), for tools/covdiff. Only the run itself writes it,
+	// never a failure re-run alone. Empty writes none.
+	coverProfile string
 	// reportOut is where the run's record is written (flakegate.Run),
 	// whatever the outcome. Empty writes nothing.
 	reportOut string
@@ -111,6 +115,9 @@ func (o options) validate() error {
 	}
 	if o.coverageOut != "" && !o.full {
 		return fmt.Errorf("-coverage-out needs -full, the only mode that measures coverage")
+	}
+	if o.coverProfile != "" && (!o.full || o.shard != "") {
+		return fmt.Errorf("-coverprofile needs -full and no -shard: a profile is written by one go test over whole packages")
 	}
 	if o.shard != "" && len(o.packages) == 0 {
 		return fmt.Errorf("-shard needs an explicit package list: ./... cannot be divided without listing it")

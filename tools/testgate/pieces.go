@@ -52,6 +52,22 @@ func runPieces(args []string, pieces []piece, obs *guard) (events []flakegate.Ev
 	return events, waitErr, nil
 }
 
+// profiled returns args with -coverprofile=profile added, for the run's own
+// go test only: a failure re-run alone takes args, so it never overwrites the
+// run's profile with one test's. A profile is one go test's, so a package the
+// run owns only part of is refused. An empty profile returns args.
+func profiled(args []string, pieces []piece, profile string) ([]string, error) {
+	if profile == "" {
+		return args, nil
+	}
+	for _, p := range pieces {
+		if p.filter() != nil {
+			return nil, fmt.Errorf("-coverprofile needs whole packages, and %s is divided test by test", p.pkg)
+		}
+	}
+	return append(append([]string(nil), args...), "-coverprofile="+profile), nil
+}
+
 // piecewise returns each package's go test arguments in this run: args, and
 // for a package the run owns part of, the -run or -skip that narrows it, so a
 // re-run or re-measurement of the package covers the same tests the run did

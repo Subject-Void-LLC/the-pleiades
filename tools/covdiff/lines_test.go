@@ -14,10 +14,25 @@ func TestParseDiff(t *testing.T) {
 		"@@ -10 +12 @@\n-old\n+new\n" +
 		"@@ -20,3 +21,0 @@\n-gone\n-gone\n-gone\n" +
 		"diff --git a/p/b.go b/p/b.go\n--- a/p/b.go\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n"
-	got := parseDiff(diff)
+	got, err := parseDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]map[int]bool{"p/a.go": {4: true, 5: true, 12: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseDiff = %v, want %v", got, want)
+	}
+	// git ends a header naming a path with a space in a tab.
+	spaced, err := parseDiff("+++ b/p/a b.go\t\n@@ -0,0 +1 @@\n+x\n")
+	if err != nil || !spaced["p/a b.go"][1] {
+		t.Errorf("a path with a space: %v, %v", spaced, err)
+	}
+	// A header with no b/ prefix (diff.noprefix, diff.mnemonicPrefix) or a
+	// path git quoted is refused, never a file silently left out.
+	for _, header := range []string{"+++ p/a.go", "+++ w/p/a.go", "+++ \"b/p/\\303\\251.go\""} {
+		if _, err := parseDiff(header + "\n@@ -0,0 +1 @@\n+x\n"); err == nil {
+			t.Errorf("parseDiff accepted the header %q", header)
+		}
 	}
 }
 
@@ -83,6 +98,11 @@ func TestUnreached(t *testing.T) {
 	want := []span{{File: "p/a.go", Start: 2, End: 3}, {File: "p/a.go", Start: 5, End: 5}, {File: "p/b.go", Start: 1, End: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("unreached = %v, want %v", got, want)
+	}
+	// The same block from two test binaries is unrun only if both say so.
+	twice := []block{{File: "p/a.go", Start: 2, End: 3, Count: 0}, {File: "p/a.go", Start: 2, End: 3, Count: 1}}
+	if got := unreached(added, twice); len(got) != 0 {
+		t.Errorf("a block one binary ran was named: %v", got)
 	}
 	if got := (span{File: "f.go", Start: 2, End: 2}).String(); got != "f.go:2" {
 		t.Errorf("one line renders %q", got)
