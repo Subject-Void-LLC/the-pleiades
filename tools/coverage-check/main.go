@@ -10,7 +10,8 @@
 // recorded (testgate -coverage-out, one file per tier or shard), which is
 // what `make ci`, `make push-gate` and the CI coverage job use. A package
 // below its floor whose tests skipped for something the machine lacked is
-// named as unchecked rather than failed. Without -measured it runs the
+// held to the lower floor "without" records for that case, and named as
+// unchecked rather than failed when there is none. Without -measured it runs the
 // suite itself with -cover, strictly, which is `make coverage` for a
 // developer who wants the ratchet alone.
 //
@@ -26,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,8 +64,29 @@ var (
 )
 
 type floorFile struct {
-	Floors   map[string]float64 `json:"floors"`
-	Excluded map[string]string  `json:"excluded"`
+	Floors map[string]float64 `json:"floors"`
+	// Without holds a package measured without something its tests use to a
+	// lower floor of its own, recorded from a run that lacked the same.
+	Without  map[string]withoutFloor `json:"without"`
+	Excluded map[string]string       `json:"excluded"`
+}
+
+// withoutFloor is a package's floor in a run lacking some of Needs, the
+// names testsupport.Require skips with ("needs <name>: ..."). A run lacking
+// anything else is not comparable with it.
+type withoutFloor struct {
+	Needs []string `json:"needs"`
+	Floor float64  `json:"floor"`
+}
+
+// covers reports whether w was recorded without everything in lacking.
+func (w withoutFloor) covers(lacking []string) bool {
+	for _, need := range lacking {
+		if !slices.Contains(w.Needs, need) {
+			return false
+		}
+	}
+	return len(w.Needs) > 0
 }
 
 func main() {
@@ -140,7 +163,17 @@ func run(measuredFiles []string, scoped bool) error {
 			// lower for a reason that is not this change. Named, never
 			// counted either way; a run that must have it sets
 			// PLEIADES_TEST_REQUIRE, which fails the tests instead.
+			//
+			// Unless it has a floor for exactly that case. With none, one test
+			// skipping for a missing tool let the package's coverage fall to
+			// nothing unnoticed in every run that lacked it.
 			if needs := missing[pkg]; len(needs) > 0 {
+				if w, ok := floors.Without[pkg]; ok && w.covers(needs) {
+					if pct+tolerance < w.Floor {
+						regressions = append(regressions, fmt.Sprintf("%s: %.1f%% dropped below %.1f%%, its floor without %s", pkg, pct, w.Floor, strings.Join(w.Needs, ", ")))
+					}
+					continue
+				}
 				notComparable = append(notComparable, fmt.Sprintf("%s: %.1f%%, below its floor of %.1f%%, measured without %s", pkg, pct, floor, strings.Join(needs, ", ")))
 				continue
 			}

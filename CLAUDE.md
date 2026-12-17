@@ -472,8 +472,9 @@ container packages `DOCKER_TEST_PARALLELISM` at a time, and writes each package'
 to `.coverage/`; `make coverage-measured` checks the floors from those numbers and fails a
 floored package with no number (its tests failed or never ran). Each file also records what
 each package's tests skipped for lacking (`testsupport.Require`'s `needs <what>:` skips), and
-a package below its floor that lacked something is named as unchecked rather than failed: a
-floor recorded where LocalStack ran cannot be checked by a run without it. It is safe only while no
+a package below its floor that lacked something is held to the lower floor `coverage-floor.json`
+records for that under `without`, and named as unchecked when it has none: a floor recorded where
+LocalStack ran cannot be checked by a run without it. It is safe only while no
 file is tagged `!integration`, which `tools/internal/flakegate`'s
 `TestNothingIsExcludedByTheIntegrationTag` holds true. The old `test-race`,
 `test-integration` and `coverage` targets stay for a developer who wants one alone.

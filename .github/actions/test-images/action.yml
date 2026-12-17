@@ -1,0 +1,131 @@
+name: Fetch the test images
+description: >-
+  The container images one shard's tests start, from the cache when it has
+  them and otherwise from a registry, so a test never pulls one itself.
+
+# The containers, branch-containers and nightly jobs all come through here.
+#
+# Docker Hub refused every pull three jobs made on 2026-12-16 ("too many
+# failed login attempts", "incorrect username or password") with no login of
+# ours configured: a hosted runner shares its address, and may carry a login
+# of its own. So images come from Google's public copy of Docker Hub first,
+# with no login at all, and what that lacks from Docker Hub with ours.
+#
+# The mirror and the login are never set at once. The engine sends a Docker
+# Hub login to whatever registry stands in for Docker Hub, so together they
+# would hand our token to Google.
+inputs:
+  shard:
+    description: Which shard's images, as k/n.
+    required: true
+  cache:
+    description: >-
+      "true" restores the images from the cache and saves them on a miss.
+      nightly and branch-containers set "false": every image at once is more
+      than the cache keeps, and what a branch saves only that branch can read,
+      at the cost of the entries pull requests share.
+    default: "true"
+  hub-username:
+    description: Docker Hub account, empty for none.
+    default: ""
+  hub-token:
+    description: >-
+      That account's read-only token. Optional: a fork's pull request has no
+      secrets.
+    default: ""
+runs:
+  using: composite
+  steps:
+    # The images this shard's packages start, read from their source
+    # (tools/testimages) and cached under a key made from that list, so a
+    # changed pin is a new cache entry and an unchanged one is not pulled.
+    - name: List this shard's images
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt
+    - name: Wait for the disk to be freed
+      shell: bash
+      run: |
+        for _ in $(seq 600); do
+          if [ -f "$RUNNER_TEMP/disk-freed" ]; then df -h / | tail -1; exit 0; fi
+          sleep 1
+        done
+        echo "freeing the disk did not finish within ten minutes" >&2
+        exit 1
+    - name: Restore cached images
+      id: images
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .ci/images.tar
+        key: test-images-${{ hashFiles('.ci/images.txt') }}
+    - name: Load cached images
+      if: steps.images.outputs.cache-hit == 'true'
+      shell: bash
+      run: docker load --input .ci/images.tar
+    # registry-mirrors is one of the settings the engine rereads on a reload,
+    # and it applies to docker.io alone. A tag is taken as the mirror serves
+    # it; a digest is checked whoever does. Whatever does not arrive is left to
+    # the next step, so nothing here fails the job.
+    - name: Pull from the Docker Hub mirror, with no login
+      if: steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: |
+        docker logout > /dev/null 2>&1 || true
+        conf=/etc/docker/daemon.json
+        [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" > "$RUNNER_TEMP/daemon.json"
+        sudo cp "$RUNNER_TEMP/daemon.json" "$conf"
+        sudo systemctl reload docker
+        for _ in $(seq 20); do
+          if docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io; then break; fi
+          sleep 1
+        done
+        docker info --format 'mirrors: {{.RegistryConfig.Mirrors}}'
+        make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt PULL=-try
+    # The login waits until the engine says the mirror is gone. The list is
+    # written empty, not left out: on a reload the engine keeps the old value of
+    # a setting the file no longer names, so putting the first file back left
+    # the mirror on and no login was ever made.
+    - name: Turn the mirror off and log in to Docker Hub
+      shell: bash
+      env:
+        USERNAME: ${{ inputs.hub-username }}
+        TOKEN: ${{ inputs.hub-token }}
+      run: |
+        docker logout > /dev/null 2>&1 || true
+        if [ -f "$RUNNER_TEMP/daemon.json" ]; then
+          jq '."registry-mirrors" = []' "$RUNNER_TEMP/daemon.json" | sudo tee /etc/docker/daemon.json > /dev/null
+          sudo systemctl reload docker
+        fi
+        for _ in $(seq 20); do
+          if ! docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io; then off=yes; break; fi
+          sleep 1
+        done
+        if [ -z "$TOKEN" ]; then
+          echo "no Docker Hub token; pulling anonymously"
+        elif [ "${off:-}" != yes ]; then
+          echo "::warning::the mirror is still set, so Docker Hub gets no login"
+        elif ! echo "$TOKEN" | docker login --username "$USERNAME" --password-stdin; then
+          docker logout > /dev/null 2>&1 || true
+          echo "::warning::Docker Hub refused the configured login; pulling anonymously"
+        fi
+    - name: Pull what is still missing
+      if: steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: make ci-images SHARD="$SHARD" IMAGES=.ci/images.txt PULL=-pull
+    - name: Write the image cache
+      if: inputs.cache == 'true' && steps.images.outputs.cache-hit != 'true'
+      shell: bash
+      run: xargs docker save --output .ci/images.tar < .ci/images.txt
+    - name: Save the image cache
+      if: inputs.cache == 'true' && steps.images.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .ci/images.tar
+        key: test-images-${{ hashFiles('.ci/images.txt') }}

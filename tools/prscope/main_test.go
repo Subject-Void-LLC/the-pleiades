@@ -65,8 +65,8 @@ func git(t *testing.T, dir string, args ...string) {
 
 // TestChangedPackages_NamesThePackageAboveEachChange changes a testdata
 // fixture (committed), an embedded file in a directory with no Go files
-// (unstaged), a new package (untracked) and a doc and go.mod (naming
-// nothing), and requires exactly a, b and the new package.
+// (unstaged), a new package (untracked) and a doc (naming nothing), and
+// requires exactly a, b and the new package.
 func TestChangedPackages_NamesThePackageAboveEachChange(t *testing.T) {
 	dir := scratchModule(t)
 	write(t, dir, "a/testdata/input.txt", "two\n")
@@ -75,7 +75,6 @@ func TestChangedPackages_NamesThePackageAboveEachChange(t *testing.T) {
 	write(t, dir, "b/types/kind.json", "{\"kind\": 1}\n")
 	write(t, dir, "d/d.go", "// Package d is new.\npackage d\n")
 	write(t, dir, "docs/guide.md", "# guide, changed\n")
-	write(t, dir, "go.mod", "module example.com/scope\n\ngo 1.23\n")
 
 	got, _, _, err := changedPackages(dir, "main")
 	if err != nil {

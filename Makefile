@@ -1,4 +1,4 @@
-.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec govulncheck arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
+.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
 
 # Every go command a recipe runs, and every one the programs it starts run
 # (tools/testgate, the scanners' builds), uses the release go.mod's
@@ -1289,6 +1289,18 @@ gosec: tools
 
 govulncheck: tools
 	govulncheck ./...
+
+# govulncheck-platforms runs the scan again as each other operating system a
+# release ships for (tools/release), since govulncheck reads only the files
+# and calls of the one it is told: a vulnerable call in a _windows.go file is
+# in no other scan. One at a time, for the memory each takes. The scheduled
+# vulns job and the release run it; a pull request's checks run the first.
+VULN_PLATFORMS ?= darwin windows
+govulncheck-platforms: tools
+	@for os in $(VULN_PLATFORMS); do \
+		echo "govulncheck: GOOS=$$os"; \
+		GOOS=$$os CGO_ENABLED=0 govulncheck ./... || exit 1; \
+	done
 
 # The Section 25 layering rules (PLAN.md's own Enforcement note, and the
 # Phase 0 precondition that names it explicitly) as an ordinary go test,

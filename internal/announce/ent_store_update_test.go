@@ -43,7 +43,7 @@ func TestEntStore_UpdateWithFoldsOverTheOtherUpdatesWrite(t *testing.T) {
 	created := mustCreate(t, store, announce.Announcement{Title: "Freeze", Body: "No dispatches.", Author: "alice"})
 
 	var sawTitle string
-	rowlocktest.SecondFoldWaits(t,
+	rowlocktest.SecondFoldWaits(t, nil,
 		func(onFold func()) error {
 			_, err := store.UpdateWith(ctx, created.ID, func(a announce.Announcement) (announce.Announcement, error) {
 				onFold()

@@ -34414,3 +34414,72 @@ equal to this module's replaces, so it goes when the hold goes. Checked with an 
 
 **Lesson.** A replace changes this module's build and nobody else's. When one is added, look at everything that imports
 the module, and test an offline path with a cache that holds only what a fresh checkout downloads.
+
+## 1385. Docker Hub refused GitHub's runners, and one refused image read as 118 broken tests (fixed)
+
+**Symptom.** 2026-12-16, `make branch-containers` at `066df21b`. One run failed 2, 41 and 77 tests on its three shards,
+and the log of the last two held the tests' names and "a change that broke something", with no reason. The next run
+failed on all three in the pull step: "toomanyrequests: too many failed login attempts for username or IP address" and
+"unauthorized: incorrect username or password", with no login configured. The same pulls worked from elsewhere.
+
+**Root cause.** Four things of ours let one registry stop everything. testcontainers' reaper image was in no list, so
+each test binary asked Docker Hub for it during the run. The branch-containers job pulled its images and never saved the
+cache, and nightly had no cache. Nothing but Docker Hub was ever asked. And `tools/testgate` printed names alone when
+more tests failed than it re-runs. Why Docker Hub refused is not proven: a hosted runner shares its address and may
+carry a login of its own. A login of ours ended it the same day.
+
+**Fix.** `.github/actions/test-images` is the one way the three jobs fetch images: it drops any login the runner came
+with, pulls from `mirror.gcr.io` with none, then turns the mirror off and takes what is missing from Docker Hub with
+ours. The first version set both at once, which would have sent our token to the mirror (the engine offers a Docker Hub
+login to whatever stands in for it); review caught it before any push.
+`testsupport.ReaperImage` puts the reaper on the list and is held to testcontainers' own constant, and
+`tools/testimages` lists the bases of the Dockerfiles under a package's testdata. testgate quotes up to five failures,
+each with a different reason.
+
+**Searched.** By "reaper", "Docker Hub" and "rate limit": 483 (open until now) is the reaper not ready within 60 s.
+The nightly runs of 2026-12-08 and 2026-12-14 failed `internal/storage/rowlocktest` with its exact words.
+
+**Lesson.** An image a library starts is a dependency of the test run like any other: list it. And a report that names
+what failed without saying why sends the reader to the wrong place.
+
+## 1386. A canceled open of a forwarded channel sometimes returned the open channel and no error (fixed)
+
+**Symptom.** 2026-12-10, the nightly run: `TestDialUnix_ACanceledOpenTaintsTheLogin` got `<nil>`, want
+`context.Canceled`.
+
+**Root cause.** `pkg/remoteexec`'s `openForwarded` waited on the context and the finished open in one `select`. When both
+were ready, Go picks either at random, so a caller that had given up could be handed a live channel.
+
+**Fix.** When the open arrives first, the context is checked before the channel is returned; a canceled one closes the
+channel and taints the login, as the other case does. `TestAwaitOpen_ACancellationWinsOverAFinishedOpen` makes both
+ready a hundred times over, and fails on the old code at once. A first test that raced a real open passed on the old
+code and was thrown away.
+
+**Searched.** By "select", "canceled" and "taint": no entry is this one.
+
+**Lesson.** A `select` with two ready cases has no order. Where one must win, check it again inside the other.
+
+## 1387. The row-lock scenario passed without proving the lock when the second update started slowly (fixed)
+
+**Symptom.** None seen: found by the test audit of 2026-12-16 and stated in the scenario's own comment.
+
+**Root cause.** `rowlocktest.SecondFoldWaits` released the first update 200 ms after starting the second. If the second
+took longer than that to reach the lock, it found the row free and passed with or without a lock.
+
+**Fix.** On PostgreSQL the first is released only once the server says a statement waits for a lock. SQLite has nothing
+to ask, so it keeps the wait. `TestSecondFoldWaits_CatchesAStoreWithNoLock` is the control: a store with no lock fails.
+
+**Lesson.** A test of a lock needs a run without the lock that fails.
+
+## 1388. One skipped test excused a package from its coverage floor (fixed)
+
+**Symptom.** None seen: found by the test audit of 2026-12-16.
+
+**Root cause.** A package below its floor whose tests skipped for something the machine lacked was named and passed. On
+GitHub that is always true of `cmd/pleiades` (no runner is Docker Desktop) and of the four AWS packages, so their
+coverage could fall to nothing there.
+
+**Fix.** `coverage-floor.json` lists under `without` the floor each of the five holds without that thing, and
+`tools/coverage-check` enforces it.
+
+**Lesson.** "Cannot be checked against this number" is a reason for a second number, not for none.

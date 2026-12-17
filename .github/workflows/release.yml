@@ -31,6 +31,10 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-go
+        with:
+          # A release compiles everything itself: no object another run left in
+          # the shared cache is linked into what ships.
+          cache: "false"
       # A release is cut from main only: a tag on a branch's commit is refused
       # before anything is built, as the pre-push hook refuses it.
       - name: The tagged commit is on main
@@ -47,6 +51,10 @@ jobs:
           VERSION: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: make release-notes
+      # An advisory published since the tagged commit's own checks stops the
+      # release here, for every platform it ships on.
+      - name: No known vulnerability is reachable
+        run: make tools govulncheck govulncheck-platforms
       - name: Build every archive
         # The version reaches make as an environment variable, never inside
         # the command line, so nothing in a tag name or an input is expanded.
@@ -69,6 +77,10 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-go
+        with:
+          # A release compiles everything itself: no object another run left in
+          # the shared cache is linked into what ships.
+          cache: "false"
       - name: The tagged commit is on main
         if: github.ref_type == 'tag'
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
@@ -110,8 +122,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    # Only a pushed tag publishes; the manual dry run stops after build.
-    if: github.ref_type == 'tag'
+    # Only a pushed tag publishes. A manual run is the dry run and stops after
+    # the build, even when it was started on a tag.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, build-fips]
     runs-on: ubuntu-24.04
     permissions:

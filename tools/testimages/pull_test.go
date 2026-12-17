@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"os/exec"
 	"strings"
 	"testing"
@@ -25,5 +26,20 @@ func TestPullAll_NamesAnImageThatNeverArrived(t *testing.T) {
 	err := pullAll([]string{image})
 	if err == nil || !strings.Contains(err.Error(), image) {
 		t.Fatalf("err = %v, want it to name %s", err, image)
+	}
+}
+
+// TestTryAll_CountsWhatDidNotArriveAndFailsNothing is the first pass at a
+// mirror: an image it cannot get is counted, once and without a retry, and
+// left to pullAll. It holds with no Docker daemon too, where nothing arrives.
+func TestTryAll_CountsWhatDidNotArriveAndFailsNothing(t *testing.T) {
+	image := "pleiades-test-nonexistent/never-published:0.0.0"
+	var log bytes.Buffer
+	tryAll([]string{image}, &log)
+	if !strings.Contains(log.String(), "1 of 1 image(s) did not arrive on the first pass") {
+		t.Errorf("log = %q, want the count of what is missing", log.String())
+	}
+	if got := absentFrom([]string{image}); len(got) != 1 || got[0] != image {
+		t.Errorf("absentFrom = %v, want the image that does not exist", got)
 	}
 }

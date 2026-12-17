@@ -5,9 +5,11 @@
 // A changed file belongs to the nearest directory at or above it that is a
 // package, so a fixture under testdata, or a JSON file a package embeds
 // from a subdirectory with no Go files of its own, names the package that
-// reads it. A file no package sits above (the Makefile, go.mod, docs/,
-// .github/) names nothing: pr-check's static checks and its always-run
-// guards read those, and CI's own jobs test everything else.
+// reads it. A file no package sits above names the packages whose tests read
+// it (rootfiles.go); docs/ and the rest name nothing, since pr-check's static
+// checks and its always-run guards read those. A changed go.mod also names
+// every package that reaches a module whose version moved, and every package
+// of all when the Go release did.
 //
 // Some changes also name packages they do not touch, each said on standard
 // error. Every package that imports a changed one directly, its tests
@@ -118,6 +120,14 @@ func changedPackages(root, base string) ([]string, []string, string, error) {
 		}
 	}
 	importers := addImporters(found, imports)
+	addRootFileReaders(files, packages, found)
+	moved, err := addGoModUsers(root, strings.TrimSpace(mergeBase), files, imports, found)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if moved != "" {
+		fmt.Fprintf(os.Stderr, "prscope: go.mod moved %s, so every package using it runs too (FAILURE_PATTERNS 1383)\n", moved)
+	}
 	trigger, err := addCensus(files, packages, found)
 	if err != nil {
 		return nil, nil, "", err
@@ -195,6 +205,22 @@ func modulePackages(root string) (map[string]string, map[string][]string, error)
 		packages[filepath.ToSlash(rel)] = ip
 	}
 	return packages, imports, nil
+}
+
+// tempGoMod writes text to a go.mod in a directory of its own and returns its
+// path and what removes it.
+func tempGoMod(text string) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "prscope")
+	if err != nil {
+		return "", nil, err
+	}
+	remove := func() { _ = os.RemoveAll(dir) }
+	file := filepath.Join(dir, "go.mod")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return file, remove, nil
 }
 
 // run runs name with args in dir and returns its standard output; a

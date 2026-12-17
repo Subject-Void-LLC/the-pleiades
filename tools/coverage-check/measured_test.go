@@ -118,6 +118,33 @@ func TestMeasured_AFloorMeasuredWithoutItsRequirementIsNamedNotFailed(t *testing
 	}
 }
 
+// TestMeasured_AFloorWithoutItsRequirementIsHeld gives a package a second
+// floor for a run lacking LocalStack: at it passes, below it fails, and a run
+// lacking something else as well is still only named, since that floor was not
+// measured there.
+func TestMeasured_AFloorWithoutItsRequirementIsHeld(t *testing.T) {
+	const body = `{"floors": {"example/a": 90.0}, "without": {"example/a": {"needs": ["localstack"], "floor": 37.6}}}`
+	inDir(t, map[string]string{
+		"coverage-floor.json": body,
+		"at.json":             `{"coverage": {"example/a": 37.6}, "missing": {"example/a": ["localstack"]}}`,
+		"below.json":          `{"coverage": {"example/a": 20.0}, "missing": {"example/a": ["localstack"]}}`,
+		"other.json":          `{"coverage": {"example/a": 20.0}, "missing": {"example/a": ["docker", "localstack"]}}`,
+		"whole.json":          `{"coverage": {"example/a": 37.6}}`,
+	})
+	if err := run([]string{"at.json"}, false); err != nil {
+		t.Errorf("at its floor without LocalStack: %v", err)
+	}
+	if err := run([]string{"below.json"}, false); err == nil || !strings.Contains(err.Error(), "regressed") {
+		t.Errorf("below both floors: %v, want a regression", err)
+	}
+	if err := run([]string{"other.json"}, false); err != nil {
+		t.Errorf("lacking more than the floor was recorded without: %v, want it named and not failed", err)
+	}
+	if err := run([]string{"whole.json"}, false); err == nil {
+		t.Error("a run lacking nothing was held to the lower floor")
+	}
+}
+
 // captureStdout returns what fn printed to standard output.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()

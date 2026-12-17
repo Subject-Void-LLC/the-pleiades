@@ -70,6 +70,71 @@ func printOutput(events []flakegate.Event, failures []flakegate.Failure) {
 	}
 }
 
+// shownWhenTooMany is how many failures printTooMany quotes.
+const shownWhenTooMany = 5
+
+// printTooMany reports failures that were too many to re-run: every name, and
+// the output of a few, each with a different last line. One cause usually
+// fails them all, and a log with the names alone hid it: on 2026-12-16 a
+// registry refusing one image failed 118 tests and the log never said so.
+func printTooMany(events []flakegate.Event, failures []flakegate.Failure) {
+	fmt.Fprintf(os.Stderr, "\ntestgate: %d failure(s) were NOT re-run, because more than %d distinct tests failed:\n\n", len(failures), flakegate.MaxIsolationRetries)
+	for _, f := range failures {
+		name := f.Test
+		if name == "" {
+			name = f.Kind.String()
+		}
+		fmt.Fprintf(os.Stderr, "  %s: %s\n", f.Package, name)
+	}
+	shown := distinctFailures(events, failures, shownWhenTooMany)
+	fmt.Fprintf(os.Stderr, "\nThe output of %d of them, each ending differently:\n", len(shown))
+	printOutput(events, shown)
+	fmt.Fprintln(os.Stderr, "\nThat many failures at once usually have one cause. Read the output above first: it is either "+
+		"something this change broke or something every test needs, such as a registry, Docker or the disk.")
+}
+
+// distinctFailures returns up to limit of failures that have output, one for
+// each different reason. A test's reason is its last line that
+// is not go test's own (--- FAIL, FAIL, ok), with its digits dropped, so a
+// port or a duration does not make two of one.
+func distinctFailures(events []flakegate.Event, failures []flakegate.Failure, limit int) []flakegate.Failure {
+	var shown []flakegate.Failure
+	seen := map[string]bool{}
+	for _, f := range failures {
+		out := flakegate.FailureOutput(events, f, failureLines)
+		if out == "" {
+			continue
+		}
+		reason := lastReason(out)
+		if seen[reason] {
+			continue
+		}
+		seen[reason] = true
+		if shown = append(shown, f); len(shown) == limit {
+			break
+		}
+	}
+	return shown
+}
+
+// lastReason is the line distinctFailures compares out by.
+func lastReason(out string) string {
+	lines := strings.Split(out, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "FAIL") {
+			continue
+		}
+		return strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return -1
+			}
+			return r
+		}, line)
+	}
+	return ""
+}
+
 // remeasure runs each package that had a contention failure again, alone
 // and as much of it as this run owns (argsFor), and records its coverage
 // from that run in coverage. It returns a package-level failure for each
