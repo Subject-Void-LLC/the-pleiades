@@ -26,6 +26,12 @@ import (
 //     aimed at another socket after it is made. A pair of streams or of
 //     sequenced packets is connected for good, and stays allowed.
 //   - io_uring, which makes and opens things with no system call to look at.
+//   - the calls that change another process's limits, priority or scheduling.
+//     They ask only for the same user, and Landlock judges none: a limit of no
+//     processor time ends the supervisor, or The Pleiades, with no signal sent.
+//     A program may make each for the calling thread, named as 0. One naming a
+//     thread by its ID is refused even for its own, since a filter cannot tell.
+//     sched_setaffinity stays, as ordinary libraries name a thread in it.
 //   - the 32-bit system calls a 64-bit kernel also answers, which number the
 //     same calls differently.
 
@@ -63,6 +69,12 @@ func (f *filter) ret(action uint32) {
 // retIf ends the program with an action when the accumulator equals value.
 func (f *filter) retIf(value, action uint32) {
 	*f = append(*f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: value})
+	f.ret(action)
+}
+
+// retUnless ends the program with an action unless the accumulator equals value.
+func (f *filter) retUnless(value, action uint32) {
+	*f = append(*f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 1, K: value})
 	f.ret(action)
 }
 
@@ -110,6 +122,19 @@ func programFilter(abi int) filter {
 		f.retIf(unix.SOCK_RAW, refuse(unix.EACCES)) // a datagram pair by another name
 	})
 	f.onCall(unix.SYS_IO_URING_SETUP, func(f *filter) { f.ret(refuse(unix.ENOSYS)) })
+	for _, call := range []uint32{unix.SYS_PRLIMIT64, unix.SYS_SCHED_SETSCHEDULER, unix.SYS_SCHED_SETPARAM, unix.SYS_SCHED_SETATTR} {
+		f.onCall(call, func(f *filter) {
+			f.load(argument(0))
+			f.retUnless(0, refuse(unix.EPERM))
+		})
+	}
+	// One process, not a group or a user, both of which hold the supervisor.
+	f.onCall(unix.SYS_SETPRIORITY, func(f *filter) {
+		f.load(argument(0))
+		f.retUnless(unix.PRIO_PROCESS, refuse(unix.EPERM))
+		f.load(argument(1))
+		f.retUnless(0, refuse(unix.EPERM))
+	})
 	if abi < 3 {
 		f.refuseTruncation()
 	}

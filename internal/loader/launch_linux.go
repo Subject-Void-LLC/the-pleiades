@@ -32,7 +32,8 @@ import (
 const launcherName = "pleiades-collection-launcher"
 
 // launchErrorFD is where a launcher writes why it could not become the program.
-// It closes when it does, so an empty read means the program is running.
+// It closes when it does, so an empty read means the program is running, or that
+// something ended the launcher first, which its exit then says.
 const launchErrorFD = programFD + 1
 
 // init turns a process started as a launcher into one (see the supervisor's).
@@ -160,14 +161,19 @@ func (w *warden) killAll() {
 }
 
 // scopeSignals puts the calling thread in a domain of its own that may signal
-// only what is inside it, and proves it: killAll on a thread the scope did not
-// hold would end every process this user has.
+// only what is inside it, and checks it against the process that started this
+// one: killAll on a thread the scope did not hold would end every process this
+// user has.
 func scopeSignals() error {
+	parent := os.Getppid()
+	if err := unix.Kill(parent, 0); err != nil {
+		return fmt.Errorf("the process that asked for this call is gone: %w", err)
+	}
 	attr := unix.LandlockRulesetAttr{Scoped: unix.LANDLOCK_SCOPE_SIGNAL}
 	if err := enterDomain(&attr, nil); err != nil {
 		return err
 	}
-	if err := unix.Kill(os.Getppid(), 0); !errors.Is(err, unix.EPERM) {
+	if err := unix.Kill(parent, 0); !errors.Is(err, unix.EPERM) {
 		return fmt.Errorf("the kernel did not hold a thread's signals to its own Landlock domain (%v)", err)
 	}
 	return nil

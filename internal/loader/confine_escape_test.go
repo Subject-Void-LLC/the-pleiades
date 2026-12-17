@@ -596,3 +596,31 @@ func TestRevoke_IsNotHeldUpByTheProgram(t *testing.T) {
 		t.Errorf("Approve = %v with the lock held, want it refused", err)
 	}
 }
+
+// TestConfinement_AProgramCannotMeddleWithAnotherProcess covers what needs no
+// signal: a limit on a supervisor's processor time of nothing ends it, and one
+// put behind everything else never gets to clean up. A program may still do each
+// to itself. The unconfined control proves the calls are sound.
+func TestConfinement_AProgramCannotMeddleWithAnotherProcess(t *testing.T) {
+	for _, confined := range []bool{true, false} {
+		t.Run(fmt.Sprintf("confined=%v", confined), func(t *testing.T) {
+			if confined {
+				requireConfinement(t)
+			}
+			makeDumpable(t)
+			opts := testOptions()
+			opts.unconfined = !confined
+			stats := reachWith(t, loadOne(t, installExtprog(t), "loadertest.goprog.reach", opts), map[string]any{"meddle": true})
+			for _, name := range []string{"prlimit", "setpriority", "setpriority_group", "sched_setscheduler", "sched_setparam", "sched_setattr"} {
+				if got := stats["meddle_"+name]; got == nil || (got == "ok") == confined {
+					t.Errorf("%s on another process = %v with confined=%v", name, got, confined)
+				}
+			}
+			for _, name := range []string{"own_prlimit", "own_setpriority"} {
+				if got := stats["meddle_"+name]; got != "ok" {
+					t.Errorf("%s = %v, want ok: it touches nobody else", name, got)
+				}
+			}
+		})
+	}
+}

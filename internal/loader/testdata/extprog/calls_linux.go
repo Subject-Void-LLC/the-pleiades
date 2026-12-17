@@ -57,6 +57,36 @@ func tryCalls(rc sdk.RunbookContext, params map[string]any) error {
 	if err := rc.SetStat("signal_parent_threads", threads); err != nil {
 		return err
 	}
+	// Each acts on another process of the same user with no signal sent. The
+	// limit is only read and the rest set what is already so, since a probe that
+	// landed must not harm the test; the kernel asks the same permission.
+	if meddle, _ := params["meddle"].(bool); meddle {
+		parent := uintptr(syscall.Getppid())
+		var limit syscall.Rlimit
+		var policy int32
+		raw, _, _ := syscall.Syscall(syscall.SYS_GETPRIORITY, 0, 0, 0)
+		nice := 20 - raw // as the kernel answers it
+		attr := [12]uint32{0: 48}
+		for name, call := range map[string][4]uintptr{
+			"prlimit":            {syscall.SYS_PRLIMIT64, parent, syscall.RLIMIT_NOFILE, 0},
+			"setpriority":        {syscall.SYS_SETPRIORITY, 0, parent, nice},
+			"setpriority_group":  {syscall.SYS_SETPRIORITY, 1, 0, nice},
+			"sched_setscheduler": {syscall.SYS_SCHED_SETSCHEDULER, parent, 0, uintptr(unsafe.Pointer(&policy))}, // #nosec G103 -- a local the kernel reads or fills during the call.
+			"sched_setparam":     {syscall.SYS_SCHED_SETPARAM, parent, uintptr(unsafe.Pointer(&policy)), 0},     // #nosec G103 -- a local the kernel reads or fills during the call.
+			"sched_setattr":      {sysSchedSetattr, parent, uintptr(unsafe.Pointer(&attr)), 0},                  // #nosec G103 -- a local the kernel reads or fills during the call.
+			"own_prlimit":        {syscall.SYS_PRLIMIT64, 0, syscall.RLIMIT_NOFILE, 0},
+			"own_setpriority":    {syscall.SYS_SETPRIORITY, 0, 0, nice},
+		} {
+			var old uintptr
+			if call[0] == syscall.SYS_PRLIMIT64 {
+				old = uintptr(unsafe.Pointer(&limit)) // #nosec G103 -- a local the kernel reads or fills during the call.
+			}
+			report["meddle_"+name] = nil
+			if _, _, errno := syscall.Syscall6(call[0], call[1], call[2], call[3], old, 0, 0); errno != 0 {
+				report["meddle_"+name] = errno
+			}
+		}
+	}
 	if fd, err := strconv.Atoi(fmt.Sprint(params["descriptor"])); err == nil {
 		_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
 		report["descriptor"] = nil

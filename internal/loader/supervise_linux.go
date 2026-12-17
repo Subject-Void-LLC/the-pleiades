@@ -41,6 +41,8 @@ import (
 // once. Below that a program running as the same user can kill its supervisor,
 // as it can this process, or start processes faster than they are found; the
 // run then fails and says so (wait), but what the program left may keep running.
+// At any ABI a program that exhausts the machine's memory can have the kernel
+// end its supervisor in its place, with the same result.
 
 // supervisorName is the argument zero that makes this executable a supervisor.
 const supervisorName = "pleiades-collection-supervisor"
@@ -230,10 +232,12 @@ func superviseTo(report *os.File, arg string) supervisorReport {
 // spareThreads is more threads than a supervisor ever has blocked at once.
 const spareThreads = 16
 
-// readyThreads makes the runtime start its threads now, which it then keeps. A
+// readyThreads makes the runtime start its threads now, which it then keeps, and
+// holds it to one running at a time, so the garbage collector wants no more. A
 // program can use up every process the user may have, and a supervisor that
 // needed one more thread then would crash and leave all of them behind.
 func readyThreads() {
+	runtime.GOMAXPROCS(1)
 	var started, ended sync.WaitGroup
 	release := make(chan struct{})
 	started.Add(spareThreads)

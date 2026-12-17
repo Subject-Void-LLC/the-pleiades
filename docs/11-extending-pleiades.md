@@ -1162,7 +1162,8 @@ directory, and checked every time:
   (seccomp) beside it refuses it any Unix socket but a pair joined to itself, since whoever reaches a container
   engine's socket, or your own systemd's, can have that service read any file for them.
   A program that talks to itself over a Unix socket must use a pipe or a stream
-  `socketpair` in its place. A program that makes 32-bit system calls is ended. On a kernel with Landlock
+  `socketpair` in its place. The filter also refuses changing another
+  process's limits, priority or scheduling. A program that makes 32-bit system calls is ended. On a kernel with Landlock
   ABI 6 or later it also cannot signal The Pleiades. The Pleiades marks itself non-dumpable
   before starting a program, so the program can't read The Pleiades's memory or
   environment. Network access is not confined, since a method must reach devices on
@@ -1175,7 +1176,8 @@ directory, and checked every time:
   program is first asked to end and given its few seconds to clean up. On a kernel before
   Landlock ABI 6 (Linux 6.12) a hostile program can kill its supervisor, or start
   processes faster than the 5 seconds allowed can clear them; the task then fails, saying
-  a process may still run.
+  a process may still run. On any kernel a program that exhausts the machine's memory may
+  end its supervisor the same way.
 - **Checks stay off locked devices.** A method's `Check` from an external program is
   never run against a simulate-locked device (a device nobody has approved for changes
   yet, which is where a read-only sync source puts every device it adds). The task is reported as not checked there, because

@@ -159,7 +159,9 @@ func Revoke(dir, program, digest string) (int, error) {
 		return 0, err
 		// Otherwise go on without it. A program can read this directory, so it
 		// can hold the lock for as long as it runs, and must not be able to
-		// keep its own approval from being withdrawn.
+		// keep its own approval from being withdrawn. A new approval is still
+		// refused while it does, and two revocations made at once like this can
+		// undo one another.
 	}
 	approvals, err := readApprovals(root)
 	if err != nil {

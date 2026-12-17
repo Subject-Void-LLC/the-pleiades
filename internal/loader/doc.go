@@ -64,7 +64,8 @@
 // again outside the program's confinement, which stops every process the
 // program started when the program ends or its caller does. From Landlock ABI 6
 // it does so at one stroke and the program cannot signal it (launch_linux.go);
-// before that a hostile program can kill or outlast it, and the run says so.
+// before that a hostile program can kill or outlast it, as one that exhausts the
+// machine's memory still may, and the run says so.
 //
 // Network access is not confined: a method must reach devices on their
 // own ports, which no rule can list in advance, and so a service on this

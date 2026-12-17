@@ -34556,7 +34556,8 @@ Landlock judges a signal by the thread it is aimed at, so for a moment the progr
 launcher now confines itself and becomes the program. (2) Killing a generation at a time lost to a chain of 1,500
 processes. From ABI 6 one `kill(-1)` from a thread whose domain holds only the program ends all of them. (3) A program
 that used up the user's processes crashed the supervisor, whose runtime could not start a thread; it starts them first
-now. (4) A cancel before the program started said something might still run.
+now. (4) A cancel before the program started said something might still run. (5) `prlimit` on
+the supervisor, with a processor time limit of nothing, ends it and sends no signal; the filter refuses it for another process.
 
 **Lesson.** A child is not its tree. Where what it starts must end too, something has to inherit the orphans, and that
 something is itself a target. Kill by process ID only what you have not yet reaped: a grandchild's ID may be a stranger's.
