@@ -55,6 +55,10 @@ type Client struct {
 	password   string
 	httpClient *http.Client
 
+	// plaintext is WithPlaintextCredentials' answer: whether an http://
+	// base URL, which sends the login and every token readable, is taken.
+	plaintext bool
+
 	// mu guards token and tokenExpiry. Several goroutines may share one
 	// Client (a fact-gathering task fanned out across devices, for
 	// instance), and an unguarded refresh would let two of them
@@ -86,6 +90,15 @@ type Option func(*Client)
 // into the transport handed here and skip the other.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) { c.httpClient = hc }
+}
+
+// WithPlaintextCredentials lets New take an http:// base URL. The client
+// signs in with HTTP basic and sends its token on every request, so over
+// http both cross the network readable; without this option New refuses
+// such a URL. A caller that passes it says so where a reviewer can see it,
+// as the http_allow_plaintext_credentials property does for a device.
+func WithPlaintextCredentials(allow bool) Option {
+	return func(c *Client) { c.plaintext = allow }
 }
 
 // WithInsecureSkipVerify disables TLS certificate verification.
@@ -163,6 +176,9 @@ func New(baseURL, username, password string, opts ...Option) (*Client, error) {
 	}
 	for _, opt := range opts {
 		opt(c)
+	}
+	if parsed.Scheme == "http" && !c.plaintext {
+		return nil, fmt.Errorf("catalystcenter: base URL %s is http, which sends the login and token readable; use https, or allow plaintext credentials explicitly", normalized.Redacted())
 	}
 	return c, nil
 }

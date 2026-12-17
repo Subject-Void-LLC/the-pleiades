@@ -402,11 +402,21 @@ func (s *GitSyncer) Playbooks(_ context.Context, p Project) ([]string, error) {
 		return nil, nil
 	}
 
+	// Listed through a root at the checkout, as playbooks.go reads one, so
+	// a committed link (playbooks -> /etc, or ../../..) cannot list names
+	// from outside the tree: os.Root refuses to follow it out.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("opening project checkout: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
 	var found []string
 	for _, sub := range playbookDirs {
-		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		entries, err := readRootDir(root, sub)
 		if err != nil {
-			// A repository with no playbooks/ directory is ordinary.
+			// A repository with no playbooks/ directory is ordinary, and
+			// one whose directory leads out of the checkout lists nothing.
 			continue
 		}
 		for _, e := range entries {
@@ -468,4 +478,18 @@ func scrubURL(msg, raw string) string {
 // is the limit of what a read can know.
 func ShownSyncError(msg, sourceURL string) string {
 	return scrubURL(msg, sourceURL)
+}
+
+// readRootDir lists the directory name names inside root, never following
+// a link out of it.
+func readRootDir(root *os.Root, name string) ([]os.DirEntry, error) {
+	if name == "" {
+		name = "." // the checkout's own top level
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return f.ReadDir(-1)
 }

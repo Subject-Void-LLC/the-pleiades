@@ -79,11 +79,16 @@ func (j *jwtEvaluator) ValidateToken(ctx context.Context, rawToken string) (*Ide
 		for i, s := range customClaims.Scopes {
 			scopes[i] = Scope(s)
 		}
-		return &Identity{
+		identity := &Identity{
 			Subject: sub,
 			Role:    Role(customClaims.Role),
 			Scopes:  scopes,
-		}, nil
+		}
+		// WithExpirationRequired above means a valid token always has one.
+		if customClaims.ExpiresAt != nil {
+			identity.ExpiresAt = customClaims.ExpiresAt.Time
+		}
+		return identity, nil
 	}
 
 	return nil, fmt.Errorf("invalid token claims")

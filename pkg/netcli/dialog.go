@@ -195,14 +195,26 @@ func (s *Session) Dialog(ctx context.Context, line string, opts DialogOptions) (
 func (s *Session) converse(ctx context.Context, line string, end *regexp.Regexp, opts DialogOptions, failFast bool, asked *int) (DialogResult, error) {
 	prompts := make([]*regexp.Regexp, len(opts.Prompts))
 	for i, p := range opts.Prompts {
-		prompts[i] = openLine(p.Match)
+		anchored, err := openLine(p.Match)
+		if err != nil {
+			return DialogResult{}, err
+		}
+		prompts[i] = anchored
 	}
-	shape := askShape(opts.Ask)
+	shape, err := askShape(opts.Ask)
+	if err != nil {
+		return DialogResult{}, err
+	}
 	var unanswered *regexp.Regexp
 	if failFast && shape == nil {
-		unanswered = openLine(UnansweredShape)
+		if unanswered, err = openLine(UnansweredShape); err != nil {
+			return DialogResult{}, err
+		}
 	}
-	until := dialogPattern(end, prompts, shape, unanswered)
+	until, err := dialogPattern(end, prompts, shape, unanswered)
+	if err != nil {
+		return DialogResult{}, err
+	}
 
 	if err := s.shell.WriteLine(ctx, line); err != nil {
 		return DialogResult{}, fmt.Errorf("netcli: %w", err)

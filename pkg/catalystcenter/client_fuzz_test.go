@@ -46,7 +46,7 @@ func FuzzDeviceResponseParsing(f *testing.F) {
 		}))
 		defer srv.Close()
 
-		c, err := catalystcenter.New(srv.URL, "user", "pass")
+		c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -83,7 +83,7 @@ func FuzzAuthResponseParsing(f *testing.F) {
 		}))
 		defer srv.Close()
 
-		c, err := catalystcenter.New(srv.URL, "user", "pass")
+		c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}

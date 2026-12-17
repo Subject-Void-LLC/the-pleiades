@@ -21,9 +21,11 @@ package catalyst
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/capability"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/catalystcenter"
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/httpapi"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/inventory"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/sdk"
 )
@@ -82,6 +84,17 @@ func clientForDevice(rc sdk.RunbookContext, device inventory.InventoryItem, para
 	var opts []catalystcenter.Option
 	if boolParam(params, paramInsecureSkipVerify) {
 		opts = append(opts, catalystcenter.WithInsecureSkipVerify(true))
+	}
+	// An http:// controller is signed in to only when its record says so,
+	// and every task that does is warned about it.
+	if p, ok := device.(interface{ CatalystAllowPlaintextCredentials() bool }); ok && p.CatalystAllowPlaintextCredentials() {
+		opts = append(opts, catalystcenter.WithPlaintextCredentials(true))
+		if strings.HasPrefix(strings.ToLower(baseURL), "http://") {
+			warning := fmt.Sprintf("device %q: the Catalyst Center login and token cross %s readable, because the record sets %s", device.Name(), baseURL, httpapi.AllowPlaintextCredentialsProperty)
+			if err := sdk.RecordWarnings(rc, []string{warning}); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	return catalystcenter.New(baseURL, username, secrets[secretPassword], opts...)

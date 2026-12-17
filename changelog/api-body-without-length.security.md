@@ -1,0 +1,1 @@
+An API request whose body has no declared length (a chunked or streamed upload) is now read like any other: a template launch, check, copy, credential preview or rollback no longer drops its body and runs with the defaults instead.

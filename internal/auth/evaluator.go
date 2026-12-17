@@ -1,6 +1,9 @@
 package auth
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Role represents a system role that grants certain baseline privileges.
 type Role string
@@ -16,6 +19,12 @@ type Identity struct {
 	Subject string
 	Role    Role
 	Scopes  []Scope
+
+	// ExpiresAt is when the credential this identity came from stops being
+	// valid: a token's exp claim. Zero when it has no end of its own (one
+	// derived from a password login). Whatever outlives the request, a UI
+	// session above all, must end by then too.
+	ExpiresAt time.Time
 }
 
 // impliedBy lists, for a scope, the wider scopes that carry it. It is the

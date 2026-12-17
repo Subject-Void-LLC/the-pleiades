@@ -780,20 +780,10 @@ func main() {
 		serverTLS.Certificates = []tls.Certificate{*servingPair}
 	}
 
-	srv := &http.Server{
-		Addr: listenAddr,
-		// The startup handler answers the probes while the database is
-		// migrated and the rest of this process is wired, and hands every
-		// request to the router once it exists (startup.serve below).
-		Handler: startup,
-		// ReadHeaderTimeout bounds how long a client can trickle in
-		// request headers before the server gives up, which is what
-		// prevents a Slowloris-style attack from exhausting the
-		// connection pool with connections that never finish sending
-		// their headers.
-		ReadHeaderTimeout: 10 * time.Second,
-		TLSConfig:         serverTLS,
-	}
+	// The startup handler answers the probes while the database is migrated
+	// and the rest of this process is wired, and hands every request to the
+	// router once it exists (startup.serve below).
+	srv := newHTTPServer(listenAddr, startup, serverTLS)
 
 	scheme := "http"
 	if tlsCfg.ServesTLS() {

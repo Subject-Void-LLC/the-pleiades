@@ -54,15 +54,33 @@ func checkDialog(opts DialogOptions) error {
 // after it. A device prints a question and waits with its cursor after
 // it, so a question is the one line output leaves open; a finished line of
 // output that happens to contain the same words does not match.
-func openLine(re *regexp.Regexp) *regexp.Regexp {
-	return regexp.MustCompile(`(?:` + re.String() + `)[^\n]*\z`)
+//
+// It returns an error rather than panicking: re is an author's pattern that
+// compiled alone, and wrapping it can still pass regexp's size limit.
+func openLine(re *regexp.Regexp) (*regexp.Regexp, error) {
+	anchored, err := regexp.Compile(`(?:` + re.String() + `)[^\n]*\z`)
+	if err != nil {
+		return nil, fmt.Errorf("netcli: pattern %q cannot be anchored to the open line: %w", shortPattern(re), err)
+	}
+	return anchored, nil
+}
+
+// shortPattern is re's text, cut for an error message: a pattern near
+// regexp's size limit is far too long to quote whole.
+func shortPattern(re *regexp.Regexp) string {
+	const most = 60
+	s := re.String()
+	if len(s) <= most {
+		return s
+	}
+	return s[:most] + "..."
 }
 
 // askShape is the anchored shape a Chooser's questions are found by, nil
 // without an Ask.
-func askShape(ask *Ask) *regexp.Regexp {
+func askShape(ask *Ask) (*regexp.Regexp, error) {
 	if ask == nil {
-		return nil
+		return nil, nil
 	}
 	if ask.Shape != nil {
 		return openLine(ask.Shape)
@@ -74,7 +92,10 @@ func askShape(ask *Ask) *regexp.Regexp {
 // question, or each further shape that is not nil (a question-shaped line).
 // A read must end at whichever comes first, since a read that times out
 // closes the session for good.
-func dialogPattern(end *regexp.Regexp, prompts []*regexp.Regexp, shapes ...*regexp.Regexp) *regexp.Regexp {
+//
+// Each pattern compiled alone, and together they can still pass regexp's
+// size limit, so an error is returned rather than a panic mid-run.
+func dialogPattern(end *regexp.Regexp, prompts []*regexp.Regexp, shapes ...*regexp.Regexp) (*regexp.Regexp, error) {
 	parts := []string{`(?:` + end.String() + `)`}
 	for _, p := range prompts {
 		parts = append(parts, `(?:`+p.String()+`)`)
@@ -84,7 +105,11 @@ func dialogPattern(end *regexp.Regexp, prompts []*regexp.Regexp, shapes ...*rege
 			parts = append(parts, `(?:`+shape.String()+`)`)
 		}
 	}
-	return regexp.MustCompile(strings.Join(parts, "|"))
+	joined, err := regexp.Compile(strings.Join(parts, "|"))
+	if err != nil {
+		return nil, fmt.Errorf("netcli: the prompts to wait for are too large together (%d of them): %w", len(prompts), err)
+	}
+	return joined, nil
 }
 
 // endsWith reports whether re matches at the very end of text.

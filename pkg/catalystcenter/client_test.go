@@ -109,7 +109,7 @@ func newSandbox(t testing.TB, total int, expireAfter int64) *sandbox {
 func newClient(t testing.TB, s *sandbox) *catalystcenter.Client {
 	t.Helper()
 
-	c, err := catalystcenter.New(s.server.URL, "user", "pass")
+	c, err := catalystcenter.New(s.server.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestTokenRefreshesOn401(t *testing.T) {
 // locked out.
 func TestWrongCredentialsAreNotRetried(t *testing.T) {
 	s := newSandbox(t, 4, 0)
-	c, err := catalystcenter.New(s.server.URL, "user", "wrong")
+	c, err := catalystcenter.New(s.server.URL, "user", "wrong", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestServerErrorSurfaces(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c, err := catalystcenter.New(srv.URL, "user", "pass")
+	c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestAuthErrorSurfaces(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c, err := catalystcenter.New(srv.URL, "user", "pass")
+	c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestEmptyTokenIsRejected(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c, err := catalystcenter.New(srv.URL, "user", "pass")
+	c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestListSitesAndTags(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c, err := catalystcenter.New(srv.URL, "user", "pass")
+	c, err := catalystcenter.New(srv.URL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

@@ -640,7 +640,7 @@ func (h *CredentialHandler) TestCredentialType(w http.ResponseWriter, r *http.Re
 	// A body is optional: previewing with no values at all is meaningful
 	// for a type whose inputs all declare defaults, and refusing an empty
 	// request would make the simplest case the awkward one.
-	if r.ContentLength > 0 && !decodeJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 

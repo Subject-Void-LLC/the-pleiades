@@ -537,7 +537,7 @@ func (h *TemplateHandler) Copy(w http.ResponseWriter, r *http.Request) {
 	// The body is optional: a copy with no name gets a derived one, so
 	// duplicating a template is one request with nothing to compose.
 	var body templateWriteDTO
-	if r.ContentLength > 0 && !decodeJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 

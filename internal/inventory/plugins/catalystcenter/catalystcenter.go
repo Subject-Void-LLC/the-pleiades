@@ -35,6 +35,24 @@ import (
 // SourceAuthority of every device it syncs.
 const Name = "catalyst_center"
 
+// SettingAllowPlaintextCredentials is the setting that lets the sync sign in
+// to an http:// endpoint. Without it such an endpoint is refused, since the
+// login and token would cross the network readable.
+const SettingAllowPlaintextCredentials = "allow_plaintext_credentials"
+
+// allowsPlaintext reads SettingAllowPlaintextCredentials: absent is false,
+// and anything but true or false is refused.
+func allowsPlaintext(cfg syncplugin.Config) (bool, error) {
+	v, ok := cfg.Setting(SettingAllowPlaintextCredentials)
+	switch {
+	case !ok || v == "false":
+		return false, nil
+	case v == "true":
+		return true, nil
+	}
+	return false, fmt.Errorf("sync plugin %q: setting %s must be true or false", Name, SettingAllowPlaintextCredentials)
+}
+
 func init() {
 	syncplugin.MustRegister(syncplugin.Descriptor{
 		Name:        Name,
@@ -49,7 +67,11 @@ func init() {
 		// tests/e2e/catalyst_test.go for the reproducible run.
 		Status:              syncplugin.StatusImplemented,
 		RequiresCredentials: true,
-		New:                 func(deps syncplugin.Deps) syncplugin.Plugin { return New(deps) },
+		Settings: []syncplugin.SettingSpec{{
+			Name:        SettingAllowPlaintextCredentials,
+			Description: "true to sign in to an http:// endpoint, sending the login readable; the synced controller's record then allows it too",
+		}},
+		New: func(deps syncplugin.Deps) syncplugin.Plugin { return New(deps) },
 	})
 }
 
@@ -131,6 +153,11 @@ func (p *CatalystCenter) Connect(ctx context.Context, cfg syncplugin.Config) err
 	if cfg.InsecureSkipVerify {
 		opts = append(opts, catalystcenter.WithInsecureSkipVerify(true))
 	}
+	plaintext, err := allowsPlaintext(cfg)
+	if err != nil {
+		return err
+	}
+	opts = append(opts, catalystcenter.WithPlaintextCredentials(plaintext))
 
 	client, err := catalystcenter.New(cfg.Endpoint, cred.Username, cred.Password, opts...)
 	if err != nil {

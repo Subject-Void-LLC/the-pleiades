@@ -35,8 +35,11 @@
 package catalyst
 
 import (
+	"fmt"
+
 	"github.com/Subject-Void-LLC/the-pleiades/internal/inventory/record"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/capability"
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/httpapi"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/inventory"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/policy"
 )
@@ -57,6 +60,7 @@ func init() {
 // items with their own, quite different, capability set.
 type Center struct {
 	*record.Base
+	plaintext bool
 }
 
 var _ inventory.InventoryItem = (*Center)(nil)
@@ -70,7 +74,18 @@ var _ inventory.InventoryItem = (*Center)(nil)
 // 32's capability granularity decision: classification-derived data can
 // only add to what this type already asserts about itself, never replace
 // it.
+//
+// The httpapi.AllowPlaintextCredentialsProperty property, when present, must
+// be true or false: it is what lets an http:// controller be signed in to.
 func NewCenter(rec record.Record) (inventory.InventoryItem, error) {
+	plaintext := false
+	if v, present := rec.Properties[httpapi.AllowPlaintextCredentialsProperty]; present {
+		b, ok := v.(bool)
+		if !ok {
+			return nil, fmt.Errorf("catalyst_center %s: property %s must be true or false", rec.Name, httpapi.AllowPlaintextCredentialsProperty)
+		}
+		plaintext = b
+	}
 	caps := policy.UnionSlices(
 		[]capability.Name{
 			capability.Name("CatalystAPICapable"),
@@ -78,7 +93,7 @@ func NewCenter(rec record.Record) (inventory.InventoryItem, error) {
 		rec.Capabilities,
 	)
 	base := record.NewBase(rec, caps)
-	return &Center{Base: base}, nil
+	return &Center{Base: base, plaintext: plaintext}, nil
 }
 
 // HasCapability checks the declared classification AND the structural
@@ -102,4 +117,12 @@ func (c *Center) CatalystBaseURL() string {
 		return "https://" + host
 	}
 	return ""
+}
+
+// CatalystAllowPlaintextCredentials reports whether the record lets the
+// controller's login cross an http:// base URL readable
+// (httpapi.AllowPlaintextCredentialsProperty). Without it the client refuses
+// such a URL.
+func (c *Center) CatalystAllowPlaintextCredentials() bool {
+	return c.plaintext
 }

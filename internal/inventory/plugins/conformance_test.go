@@ -327,6 +327,7 @@ func newCatalystBackend(t *testing.T, hosts []conformanceHost) (syncplugin.Plugi
 		Name:     catalystcenter.Name,
 		Endpoint: srv.URL,
 		ReadOnly: true,
+		Settings: map[string]string{catalystcenter.SettingAllowPlaintextCredentials: "true"},
 		// Below the fixture size, so the multi-page path runs.
 		PageSize: 1,
 	}

@@ -673,8 +673,27 @@ func (s requestSpec) client(deviceTLS *tls.Config) *nethttp.Client {
 	client := &nethttp.Client{Transport: transport}
 	if s.device != nil {
 		client.CheckRedirect = s.device.checkRedirect
+	} else {
+		client.CheckRedirect = s.checkRedirect
 	}
 	return client
+}
+
+// checkRedirect follows a redirect from a URL the task named, and drops
+// every header the task wrote once the redirect leaves the first request's
+// origin (another host or port, or https to http). net/http drops only
+// Authorization, Cookie and WWW-Authenticate there and copies the rest, so
+// a key in X-API-Key once reached whichever host the first one pointed at.
+func (s requestSpec) checkRedirect(req *nethttp.Request, via []*nethttp.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !httpapi.SameOrigin(via[0].URL, req.URL) {
+		for name := range s.headers {
+			req.Header.Del(name)
+		}
+	}
+	return nil
 }
 
 // accepts reports whether code is one of the statuses this task counts as
