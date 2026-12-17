@@ -30,6 +30,7 @@ func tryCalls(rc sdk.RunbookContext, params map[string]any) error {
 		report["pair_stream"] = err
 		var ring [120]byte
 		const ioURingSetup = 425
+		// #nosec G103 -- the kernel fills a local array larger than its structure.
 		if _, _, errno := syscall.Syscall(ioURingSetup, 1, uintptr(unsafe.Pointer(&ring)), 0); errno != 0 {
 			report["io_uring"] = errno
 		} else {

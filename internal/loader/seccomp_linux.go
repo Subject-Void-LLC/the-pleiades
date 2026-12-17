@@ -82,7 +82,7 @@ func argument(n uint32) uint32 { return offsetArgs + 8*n }
 
 // refuse is the action that fails the call with errno.
 func refuse(errno unix.Errno) uint32 {
-	return unix.SECCOMP_RET_ERRNO | uint32(errno)&unix.SECCOMP_RET_DATA
+	return unix.SECCOMP_RET_ERRNO | uint32(errno)&unix.SECCOMP_RET_DATA // #nosec G115 -- an errno is at most 4095.
 }
 
 // programFilter is the filter a program runs under on a kernel whose Landlock
