@@ -24,7 +24,11 @@
 // each image this machine's engine lacks: make pr-check runs it, so a
 // reference no registry serves fails there, not in CI's pull step.
 //
-// Usage: go run ./tools/testimages [-try | -pull | -served] package ...
+// An image named by a tag alone is pulled at the digest images.lock records for
+// it and given that tag (lock.go). -lock writes the missing entries, and with
+// -move looks every tag up again.
+//
+// Usage: go run ./tools/testimages [-try | -pull | -served | -lock [-move]] package ...
 package main
 
 import (
@@ -50,6 +54,8 @@ func main() {
 	pull := flag.Bool("pull", false, "pull each image, retrying a failed pull, instead of only listing them")
 	try := flag.Bool("try", false, "pull each image once and go on without any that fails, for a first pass at a mirror")
 	served := flag.Bool("served", false, "check that a registry serves each image this machine's engine lacks, without pulling it")
+	relock := flag.Bool("lock", false, "record in "+lockPath+" the digest of each tagged image it lacks, and drop what nothing names")
+	move := flag.Bool("move", false, "with -lock, look every tag up again, moving each to what its registry serves now")
 	flag.Parse()
 	if flag.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "testimages: name the packages whose images to list")
@@ -60,6 +66,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, "testimages:", err)
 		os.Exit(1)
 	}
+	if *relock {
+		if err := writeLock(lockPath, images, *move, newRegistryClient().digest, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "testimages:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	held, err := readLock(lockPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testimages:", err)
+		os.Exit(1)
+	}
+	for _, image := range held.unlocked(images) {
+		fmt.Fprintf(os.Stderr, "testimages: %s is not in %s, so it is whatever its tag means today; run make image-lock\n", image, lockPath)
+	}
 	images, omitted := startableHere(images)
 	for _, image := range omitted {
 		fmt.Fprintf(os.Stderr, "testimages: leaving out %s, which no test starts without its token\n", image)
@@ -68,11 +89,11 @@ func main() {
 		fmt.Println(image)
 	}
 	if *try {
-		tryAll(images, os.Stderr)
+		tryAll(held, images, os.Stderr)
 	} else if *pull {
-		err = pullAll(images)
+		err = pullAll(held, images)
 	} else if *served {
-		err = servedAll(images)
+		err = servedAll(held, images)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "testimages:", err)
@@ -109,14 +130,29 @@ func imagesOf(packages []string) ([]string, error) {
 
 // tryAll pulls each image once and reports, on log, how many did not arrive.
 // Nothing fails: pullAll follows it and decides.
-func tryAll(images []string, log io.Writer) {
+func tryAll(held lock, images []string, log io.Writer) {
 	for _, image := range images {
-		// #nosec G204 -- an image reference read from this repository's source.
-		cmd := exec.Command("docker", "pull", "--quiet", image)
-		cmd.Stderr = log
-		_ = cmd.Run()
+		_ = pullExact(held, image, io.Discard, log)
 	}
 	fmt.Fprintf(log, "testimages: %d of %d image(s) did not arrive on the first pass\n", len(absentFrom(images)), len(images))
+}
+
+// pullExact pulls an image, at its recorded digest when the lock has one, and
+// then gives that copy the tag the source names, which is what a test starts.
+func pullExact(held lock, image string, stdout, stderr io.Writer) error {
+	exact := held.exact(image)
+	if err := docker(stdout, stderr, "pull", "--quiet", exact); err != nil || exact == image {
+		return err
+	}
+	return docker(stdout, stderr, "tag", exact, image)
+}
+
+// docker runs one docker command.
+func docker(stdout, stderr io.Writer, args ...string) error {
+	// #nosec G204 -- fixed docker subcommands and an image reference read from this repository's source.
+	cmd := exec.Command("docker", args...)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	return cmd.Run()
 }
 
 // absentFrom returns the images this machine's engine does not hold.
@@ -133,8 +169,10 @@ func absentFrom(images []string) []string {
 
 // pullAll pulls each image the engine does not hold, retrying a failure after
 // each pullBackoff wait, and names every image that never arrived.
-func pullAll(images []string) error {
-	return eachWithRetry(absentFrom(images), "pull", os.Stderr, func(image string) []string { return []string{"pull", "--quiet", image} })
+func pullAll(held lock, images []string) error {
+	return eachWithRetry(absentFrom(images), "pull", func(image string) error {
+		return pullExact(held, image, os.Stderr, os.Stderr)
+	})
 }
 
 // servedAll asks, for each image this machine's engine does not already
@@ -143,24 +181,23 @@ func pullAll(images []string) error {
 // served. An image the engine holds was pulled from one, so it costs an
 // inspect alone. A value the scanner took for an image and is not one (a
 // uid:gid pair once, a fake image ID later) is in no engine and no
-// registry, and fails here, before a pull request's first CI run finds it.
-func servedAll(images []string) error {
-	return eachWithRetry(absentFrom(images), "find", io.Discard, func(image string) []string { return []string{"manifest", "inspect", image} })
+// registry, and fails here, before a pull request's first CI run finds it. A
+// locked image is asked for by its digest, so one its registry dropped fails.
+func servedAll(held lock, images []string) error {
+	return eachWithRetry(absentFrom(images), "find", func(image string) error {
+		return docker(io.Discard, os.Stderr, "manifest", "inspect", held.exact(image))
+	})
 }
 
-// eachWithRetry runs docker with args(image) for each image, its output to
-// stdout and its errors to standard error, retrying a failure after each
-// pullBackoff wait, and names every image it failed for in the end. verb
-// says what failed.
-func eachWithRetry(images []string, verb string, stdout io.Writer, args func(image string) []string) error {
+// eachWithRetry runs do for each image, retrying a failure after each
+// pullBackoff wait, and names every image it failed for in the end. verb says
+// what failed.
+func eachWithRetry(images []string, verb string, do func(image string) error) error {
 	var failed []string
 	for _, image := range images {
 		var err error
 		for attempt := 0; ; attempt++ {
-			// #nosec G204 -- fixed docker subcommands and an image reference read from this repository's source.
-			cmd := exec.Command("docker", args(image)...)
-			cmd.Stdout, cmd.Stderr = stdout, os.Stderr
-			if err = cmd.Run(); err == nil || attempt == len(pullBackoff) {
+			if err = do(image); err == nil || attempt == len(pullBackoff) {
 				break
 			}
 			fmt.Fprintf(os.Stderr, "testimages: %s %s failed (%v); retrying in %s\n", verb, image, err, pullBackoff[attempt])

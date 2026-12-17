@@ -412,6 +412,7 @@ make coverage-measured # the floors, from the coverage test-full or the CI jobs 
 make test-clean-room # the fast tier in a pinned Go container with no host tools, home or git identity: "works for others"
 make ci-remote       # the static checks: `ci` minus every test target
 make workflow-lint   # actionlint (pinned) over .github/workflows
+make image-lock      # record in tools/testimages/images.lock the exact copy of each tagged test image; MOVE=yes moves them all
 make build            # go build ./...
 make test             # go test ./...
 make test-race        # go test -race ./...   (required before calling anything "verified" per RULE 0)

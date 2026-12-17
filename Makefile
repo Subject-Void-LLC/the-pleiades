@@ -1184,6 +1184,15 @@ ci-images:
 	mkdir -p "$$(dirname $(IMAGES))"; \
 	go run ./tools/testimages $(PULL) $$(go run ./tools/testgate -list -shard $(SHARD) $$docker) > $(IMAGES)
 
+# image-lock records, in tools/testimages/images.lock, the exact copy of each
+# test image the source names by a tag alone, so a moved tag changes no test.
+# It adds and drops entries; MOVE=yes also moves every tag to what its registry
+# serves now, which is an upgrade to read and test like any other.
+MOVE ?=
+.PHONY: image-lock
+image-lock:
+	go run ./tools/testimages -lock $(if $(filter yes,$(MOVE)),-move) $(DOCKER_DEPENDENT_PACKAGES)
+
 # workflow-lint checks .github/workflows with the pinned actionlint.
 workflow-lint: tools
 	actionlint

@@ -37,8 +37,9 @@ runs:
   using: composite
   steps:
     # The images this shard's packages start, read from their source
-    # (tools/testimages) and cached under a key made from that list, so a
-    # changed pin is a new cache entry and an unchanged one is not pulled.
+    # (tools/testimages) and cached under a key made from that list and the
+    # lock file, so a changed pin is a new cache entry and an unchanged one is
+    # not pulled.
     - name: List this shard's images
       shell: bash
       env:
@@ -59,14 +60,14 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci/images.tar
-        key: test-images-${{ hashFiles('.ci/images.txt') }}
+        key: test-images-${{ hashFiles('.ci/images.txt', 'tools/testimages/images.lock') }}
     - name: Load cached images
       if: steps.images.outputs.cache-hit == 'true'
       shell: bash
       run: docker load --input .ci/images.tar
     # registry-mirrors is one of the settings the engine rereads on a reload,
-    # and it applies to docker.io alone. A tag is taken as the mirror serves
-    # it; a digest is checked whoever does. Whatever does not arrive is left to
+    # and it applies to docker.io alone. Every image is asked for by
+    # digest (tools/testimages/images.lock), so the mirror cannot serve another. Whatever does not arrive is left to
     # the next step, so nothing here fails the job.
     - name: Pull from the Docker Hub mirror, with no login
       if: steps.images.outputs.cache-hit != 'true'
@@ -128,4 +129,4 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci/images.tar
-        key: test-images-${{ hashFiles('.ci/images.txt') }}
+        key: test-images-${{ hashFiles('.ci/images.txt', 'tools/testimages/images.lock') }}
