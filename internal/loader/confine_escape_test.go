@@ -4,9 +4,12 @@
 package loader
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -235,5 +238,199 @@ func TestConfinement_RefusedWithoutAFilter(t *testing.T) {
 	t.Cleanup(func() { probeSeccomp = actual })
 	if abi, err := confinementAvailable(); err == nil || !strings.Contains(err.Error(), "filter a program's system calls") {
 		t.Errorf("confinementAvailable = %d, %v; want a refusal naming the filter", abi, err)
+	}
+}
+
+// supervisorOf returns the running supervisor this process started last, by
+// its argument zero, waiting for one to appear.
+func supervisorOf(t *testing.T) int {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		for _, pid := range children() {
+			line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+			if strings.HasPrefix(string(line), supervisorName+"\x00") {
+				return pid
+			}
+		}
+	}
+	t.Fatal("no supervisor is running")
+	return 0
+}
+
+// slowProgram loads a program that writes its own process ID to a file, starts
+// a child in a session of its own, ignores SIGTERM and never ends, and returns
+// its method and a function that waits for both IDs.
+func slowProgram(t *testing.T, name string, opts Options) (collection.Descriptor, func() []int) {
+	t.Helper()
+	dir, record := programDir(t), t.TempDir()
+	opts.testWritable = append(opts.testWritable, record)
+	oneMethodProgram(t, dir, name, false, `trap '' TERM
+setsid sh -c 'echo $$ > "`+record+`/child"; exec sleep 300' &
+echo $$ > '`+record+`/self'
+while :; do sleep 1; done`)
+	return loadOne(t, dir, name, opts), func() []int {
+		var pids []int
+		for _, file := range []string{"self", "child"} {
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				data, _ := os.ReadFile(filepath.Join(record, file))
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+					pids = append(pids, pid)
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the program never wrote %s", file)
+				}
+			}
+		}
+		return pids
+	}
+}
+
+// gone waits for every process to end.
+func gone(t *testing.T, pids []int) {
+	t.Helper()
+	for _, pid := range pids {
+		for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				t.Errorf("process %d still runs", pid)
+				break
+			}
+		}
+	}
+}
+
+// TestSupervisor_ACanceledCallLeavesNothing cancels a call to a program that
+// ignores SIGTERM and has a child in another session: both must go, once the
+// program's grace is over.
+func TestSupervisor_ACanceledCallLeavesNothing(t *testing.T) {
+	makeDumpable(t)
+	opts := testOptions()
+	opts.waitDelay = 200 * time.Millisecond
+	d, pids := slowProgram(t, "loadertest.slow.cancel", opts)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Invoke(ctx, newRecordingContext(), newSSHDevice(), nil)
+		done <- err
+	}()
+	running := pids()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("the canceled call returned %v", err)
+	}
+	for _, pid := range running {
+		if syscall.Kill(pid, 0) == nil {
+			t.Errorf("process %d was still running when the canceled call returned", pid)
+		}
+	}
+	gone(t, running)
+}
+
+// TestSupervisor_OneThatIsKilledFailsTheCall stands in for a program on a
+// kernel before Landlock's signal scoping, which can kill its supervisor: the
+// call must fail and say something may still run, never pass.
+func TestSupervisor_OneThatIsKilledFailsTheCall(t *testing.T) {
+	makeDumpable(t)
+	opts := testOptions()
+	opts.waitDelay = 200 * time.Millisecond
+	d, pids := slowProgram(t, "loadertest.slow.killed", opts)
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Invoke(t.Context(), newRecordingContext(), newSSHDevice(), nil)
+		done <- err
+	}()
+	running := pids()
+	t.Cleanup(func() {
+		for _, pid := range running {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	if err := syscall.Kill(supervisorOf(t), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "may still run") {
+		t.Errorf("a call whose supervisor was killed returned %v", err)
+	}
+}
+
+// parentProbeEnv switches this test binary into parentProbe, and names the
+// directory its program records its process IDs in.
+const parentProbeEnv = "LOADER_TEST_PARENT_PROBE"
+
+// init registers parentProbe for that run.
+func init() {
+	if os.Getenv(parentProbeEnv) != "" {
+		testProbes = append(testProbes, parentProbe)
+	}
+}
+
+// parentProbe starts a supervised program that never ends and waits for it, so
+// a test can kill this process from under both.
+func parentProbe() int {
+	record := os.Getenv(parentProbeEnv)
+	cmd := exec.Command("/bin/sh", filepath.Join(record, "run"))
+	cmd.ExtraFiles = []*os.File{nil, os.Stdin}
+	wait, err := (&sandbox{off: true}).start(cmd)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	_, _ = wait()
+	return 0
+}
+
+// TestSupervisor_OutlivesItsParentOnlyToCleanUp kills the process that made the
+// call outright, as the kernel does when memory runs out: the program and what
+// it started must go too.
+func TestSupervisor_OutlivesItsParentOnlyToCleanUp(t *testing.T) {
+	record := t.TempDir()
+	script := "setsid sleep 300 & echo $! > " + record + "/child; echo $$ > " + record + "/self; exec sleep 300"
+	if err := os.WriteFile(filepath.Join(record, "run"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), parentProbeEnv+"="+record)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pids []int
+	for deadline := time.Now().Add(10 * time.Second); len(pids) < 2; time.Sleep(5 * time.Millisecond) {
+		pids = pids[:0]
+		for _, file := range []string{"self", "child"} {
+			data, _ := os.ReadFile(filepath.Join(record, file))
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				pids = append(pids, pid)
+			}
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatal("the program never started")
+		}
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	gone(t, pids)
+}
+
+// TestJudgeReport_NeverReadsTroubleAsSuccess covers each report a supervisor
+// can make, and none at all.
+func TestJudgeReport_NeverReadsTroubleAsSuccess(t *testing.T) {
+	for _, tc := range []struct{ name, report, want string }{
+		{"a clean end", `{"Left": 2}`, ""},
+		{"no report", "", "may still run"},
+		{"half a report", `{"Ended": "ex`, "may still run"},
+		{"never started", `{"StartError": "no such file"}`, "could not be started: no such file"},
+		{"a failure", `{"Ended": "exit status 3"}`, "exit status 3"},
+		{"more than could be stopped", `{"Remaining": true}`, "may still run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := judgeReport([]byte(tc.report), nil)
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("judgeReport = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

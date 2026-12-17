@@ -91,9 +91,9 @@ func runDescribe(ctx context.Context, path string, prog *os.File, o Options) (ex
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
-	runErr := sb.start(cmd)
+	wait, runErr := sb.start(cmd)
 	if runErr == nil {
-		runErr = cmd.Wait()
+		_, runErr = wait()
 	}
 	// No secret has been handed to anything yet, but the shared pattern
 	// rules (a PEM block, a token) still apply to whatever a program
@@ -109,6 +109,8 @@ func runDescribe(ctx context.Context, path string, prog *os.File, o Options) (ex
 	}
 
 	switch {
+	case errors.Is(runErr, errMayStillRun):
+		return external.Description{}, fmt.Errorf("describe: %w (stderr: %q)", runErr, errText)
 	case runErr != nil && ctx.Err() != nil:
 		return external.Description{}, fmt.Errorf("describe was canceled: %w", ctx.Err())
 	case runErr != nil && dctx.Err() != nil:

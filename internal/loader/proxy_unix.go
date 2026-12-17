@@ -200,6 +200,7 @@ type runOutcome struct {
 	canceled error
 	resp     responseRead
 	heldOpen bool
+	left     int // processes the program left behind, all killed
 }
 
 // run starts the program with body on stdin and the response channel as
@@ -237,7 +238,7 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 	if o.beforeStart != nil {
 		o.beforeStart()
 	}
-	startErr := sb.start(cmd)
+	wait, startErr := sb.start(cmd)
 	// The program holds its own copy of the write end now, or never will.
 	// This process's copy must close either way, or the reader would never
 	// see end of file: a pipe reports it only once every writer is gone.
@@ -248,7 +249,7 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 		return out
 	}
 
-	out.runErr = cmd.Wait()
+	out.left, out.runErr = wait()
 	if out.runErr != nil && ctx.Err() != nil {
 		out.canceled = ctx.Err()
 	} else if out.runErr != nil && ictx.Err() != nil {
@@ -270,6 +271,8 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled before it started: %w", name, ctx.Err())
 	case out.startErr != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s could not be started: %w", name, out.startErr)
+	case errors.Is(out.runErr, errMayStillRun):
+		return wire.ChildResponse{}, fmt.Errorf("%s: %w (stderr: %q)", name, out.runErr, stderr)
 	case out.canceled != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled: %w (stderr: %q)", name, out.canceled, stderr)
 	case out.timedOut:
@@ -280,6 +283,11 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 		return wire.ChildResponse{}, fmt.Errorf("%s exited with an error: %v (stderr: %q)", name, out.runErr, stderr)
 	case out.resp.err != nil && !out.heldOpen:
 		return wire.ChildResponse{}, fmt.Errorf("%s: reading its response failed: %w", name, out.resp.err)
+	}
+
+	if out.left > 0 {
+		p.opts.Logger.Warn("external collection left processes running after its call; they were stopped",
+			"program", p.path, "fqcn", fqcn, "processes", out.left)
 	}
 
 	resp, err := decodeResponse(out.resp.data)
