@@ -517,11 +517,11 @@ around the whole `make` here.
 
 **The gate is GitHub Actions (since 2026-10-13), not a local run.** A change reaches `main`
 only by merging a pull request, and that pull request's checks are the gate: the repository's
-ruleset ("Main Branch Guardrails") requires a pull request and requires `ci (ubuntu-24.04,
-true)`, `ci (macos-latest, true)`, `fast`, `containers (1)` to `(4)` and `coverage` to pass,
-reported by GitHub Actions itself, and it refuses deleting or force-pushing `main`. There are
-six container shards now; `coverage` fails whenever any shard failed, so requiring it covers
-every shard whatever their number, and the four shard names in the ruleset are redundant. The
+ruleset ("Main Branch Guardrails") requires a pull request and requires the one check `required`
+to pass (since 2026-12-17), reported by GitHub Actions itself, and it refuses deleting or
+force-pushing `main`. That job passes only when `ci`, `fast`, `containers` (every shard) and
+`coverage` did, so a job is renamed, split or added in `ci.yml` alone; keep the name `required` and
+its `needs` list. The
 repository is public, so hosted runners cost nothing, and a pull request's checks finish in
 about half an hour where `make push-gate` takes about an hour and a half here and has run this
 machine out of memory. `make push-gate` and `make ci` stay for a developer who wants them
