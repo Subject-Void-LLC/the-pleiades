@@ -78,9 +78,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "testimages:", err)
 		os.Exit(1)
 	}
-	for _, image := range held.unlocked(images) {
-		fmt.Fprintf(os.Stderr, "testimages: %s is not in %s, so it is whatever its tag means today; run make image-lock\n", image, lockPath)
-	}
+	unlocked := held.unlocked(images)
 	images, omitted := startableHere(images)
 	for _, image := range omitted {
 		fmt.Fprintf(os.Stderr, "testimages: leaving out %s, which no test starts without its token\n", image)
@@ -88,7 +86,9 @@ func main() {
 	for _, image := range images {
 		fmt.Println(image)
 	}
-	if *try {
+	if (*pull || *served) && len(unlocked) > 0 {
+		err = fmt.Errorf("%s has no digest for %s, so each is whatever its tag means today; run make image-lock", lockPath, strings.Join(unlocked, ", "))
+	} else if *try {
 		tryAll(held, images, os.Stderr)
 	} else if *pull {
 		err = pullAll(held, images)
@@ -134,7 +134,7 @@ func tryAll(held lock, images []string, log io.Writer) {
 	for _, image := range images {
 		_ = pullExact(held, image, io.Discard, log)
 	}
-	fmt.Fprintf(log, "testimages: %d of %d image(s) did not arrive on the first pass\n", len(absentFrom(images)), len(images))
+	fmt.Fprintf(log, "testimages: %d of %d image(s) did not arrive on the first pass\n", len(absentFrom(held, images)), len(images))
 }
 
 // pullExact pulls an image, at its recorded digest when the lock has one, and
@@ -155,22 +155,34 @@ func docker(stdout, stderr io.Writer, args ...string) error {
 	return cmd.Run()
 }
 
-// absentFrom returns the images this machine's engine does not hold.
-func absentFrom(images []string) []string {
+// absentFrom returns the images this machine's engine does not hold. A locked
+// image is held only when its tag is on the recorded copy: one left from before
+// the lock moved is not what the tests should start.
+func absentFrom(held lock, images []string) []string {
 	var absent []string
 	for _, image := range images {
-		// #nosec G204 -- an image reference read from this repository's source.
-		if exec.Command("docker", "image", "inspect", "--format={{.Id}}", image).Run() != nil {
+		id := imageID(image)
+		if id == "" || id != imageID(held.exact(image)) {
 			absent = append(absent, image)
 		}
 	}
 	return absent
 }
 
+// imageID returns the engine's ID for an image, "" when it holds none.
+func imageID(image string) string {
+	// #nosec G204 -- an image reference read from this repository's source.
+	out, err := exec.Command("docker", "image", "inspect", "--format={{.Id}}", image).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // pullAll pulls each image the engine does not hold, retrying a failure after
 // each pullBackoff wait, and names every image that never arrived.
 func pullAll(held lock, images []string) error {
-	return eachWithRetry(absentFrom(images), "pull", func(image string) error {
+	return eachWithRetry(absentFrom(held, images), "pull", func(image string) error {
 		return pullExact(held, image, os.Stderr, os.Stderr)
 	})
 }
@@ -184,7 +196,7 @@ func pullAll(held lock, images []string) error {
 // registry, and fails here, before a pull request's first CI run finds it. A
 // locked image is asked for by its digest, so one its registry dropped fails.
 func servedAll(held lock, images []string) error {
-	return eachWithRetry(absentFrom(images), "find", func(image string) error {
+	return eachWithRetry(absentFrom(held, images), "find", func(image string) error {
 		return docker(io.Discard, os.Stderr, "manifest", "inspect", held.exact(image))
 	})
 }

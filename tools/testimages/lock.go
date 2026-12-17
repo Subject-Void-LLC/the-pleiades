@@ -4,8 +4,9 @@
 // another today, so a test could start failing, or stop proving anything, with
 // no change here. images.lock records the digest each tag stood for when it was
 // last looked up. A pull fetches that digest and gives it the tag the source
-// names, so no source file repeats a digest and the tests start the copy that
-// was recorded.
+// names, so no source file repeats a digest and CI's tests start the copy that
+// was recorded. A test run by hand on an engine that never pulled through here
+// starts whatever that engine has under the tag.
 package main
 
 import (
@@ -164,7 +165,19 @@ type registryClient struct{ http *http.Client }
 
 // newRegistryClient returns a client with a bounded wait for each request.
 func newRegistryClient() registryClient {
-	return registryClient{http: &http.Client{Timeout: 30 * time.Second}}
+	return registryClient{http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: httpsOnly}}
+}
+
+// httpsOnly refuses a redirect off https, where anyone on the way could name
+// the digest the lock then records, and one that goes on too long.
+func httpsOnly(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing a redirect to %s, which is not https", req.URL.Redacted())
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 // digest returns the digest a tagged image stands for now.

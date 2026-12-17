@@ -16,8 +16,9 @@ import (
 
 // TestCIAlert_OpensCommentsAndClosesOneIssue drives each outcome: the first
 // failure opens an issue, a later one comments on it, a pass closes it, and a
-// canceled run or a pass with nothing open does nothing. An issue a person
-// opened under the same title is never touched.
+// pass with nothing open does nothing. A job out of time, which GitHub calls
+// canceled, is a failure, and a run whose jobs were all skipped says nothing.
+// An issue a person opened under the same title is never touched.
 func TestCIAlert_OpensCommentsAndClosesOneIssue(t *testing.T) {
 	_, noJQ := exec.LookPath("jq")
 	testsupport.Require(t, need.JQ, noJQ == nil && runtime.GOOS != "windows", "jq and a POSIX shell are not both here")
@@ -27,6 +28,7 @@ func TestCIAlert_OpensCommentsAndClosesOneIssue(t *testing.T) {
 		fail   = `{"nightly": {"result": "failure"}, "vulns": {"result": "success"}, "ci": {"result": "skipped"}}`
 		pass   = `{"nightly": {"result": "success"}, "vulns": {"result": "success"}, "ci": {"result": "skipped"}}`
 		cancel = `{"nightly": {"result": "cancelled"}, "vulns": {"result": "success"}}`
+		skip   = `{"nightly": {"result": "skipped"}, "vulns": {"result": "skipped"}}`
 	)
 	for name, tc := range map[string]struct{ needs, open, want string }{
 		"a first failure":                  {fail, "[]", "issue create"},
@@ -35,7 +37,9 @@ func TestCIAlert_OpensCommentsAndClosesOneIssue(t *testing.T) {
 		"a pass":                           {pass, ours, "issue close 7"},
 		"a pass beside someone's issue":    {pass, theirs, ""},
 		"a pass with nothing open":         {pass, "[]", ""},
-		"a canceled run":                   {cancel, ours, ""},
+		"a job out of time":                {cancel, "[]", "issue create"},
+		"a job out of time again":          {cancel, ours, "issue comment 7"},
+		"a run that tested nothing":        {skip, ours, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -60,7 +64,7 @@ func TestCIAlert_OpensCommentsAndClosesOneIssue(t *testing.T) {
 			if !strings.HasPrefix(string(got), tc.want) || !strings.Contains(string(got), "https://example.com/run/1") {
 				t.Fatalf("gh was asked to %q, want %q with the run's address", got, tc.want)
 			}
-			if tc.needs == fail && (!strings.Contains(string(got), "- nightly") || strings.Contains(string(got), "- vulns")) {
+			if (tc.needs == fail || tc.needs == cancel) && (!strings.Contains(string(got), "- nightly") || strings.Contains(string(got), "- vulns")) {
 				t.Errorf("the issue names the wrong jobs:\n%s", got)
 			}
 		})

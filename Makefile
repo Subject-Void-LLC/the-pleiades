@@ -927,10 +927,13 @@ LAB_CHECKS := bsd win
 # PR_CHECK_ALWAYS run whatever the branch changes. internal/testsupport/need
 # is one because its registry test reads every Require call in the module, so
 # a test file changed anywhere can fail it while its own package is unchanged.
+# tools/testimages is one because it holds images.lock to every image the
+# container packages name.
 PR_CHECK_ALWAYS := \
 	github.com/Subject-Void-LLC/the-pleiades/internal/archtest \
 	github.com/Subject-Void-LLC/the-pleiades/internal/testsupport/need \
-	github.com/Subject-Void-LLC/the-pleiades/tools/internal/flakegate
+	github.com/Subject-Void-LLC/the-pleiades/tools/internal/flakegate \
+	github.com/Subject-Void-LLC/the-pleiades/tools/testimages
 # PR_CHECK_PARTS are the parts of pr-check that leave a record, each named
 # as its record is, and the names LEGS takes. LEGS_RUN is what LEGS selects,
 # in this order, with the parts that read another's output added: fast

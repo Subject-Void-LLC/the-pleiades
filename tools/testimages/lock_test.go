@@ -149,3 +149,20 @@ func TestRegistryClient_FetchesATokenAndReadsTheDigest(t *testing.T) {
 		}
 	}
 }
+
+// TestRegistryClient_RefusesARedirectOffHTTPS sends the real client's redirect
+// rule a registry that answers with a plain http address.
+func TestRegistryClient_RefusesARedirectOffHTTPS(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Docker-Content-Digest", digestB)
+	}))
+	t.Cleanup(plain.Close)
+	server := httptest.NewTLSServer(http.RedirectHandler(plain.URL, http.StatusFound))
+	t.Cleanup(server.Close)
+	client := server.Client()
+	client.CheckRedirect = newRegistryClient().http.CheckRedirect
+	got, err := registryClient{http: client}.digest(strings.TrimPrefix(server.URL, "https://") + "/x/y:1")
+	if err == nil || !strings.Contains(err.Error(), "not https") {
+		t.Errorf("digest = %q, %v; want the redirect refused", got, err)
+	}
+}

@@ -66,11 +66,16 @@ runs:
       shell: bash
       run: docker load --input .ci/images.tar
     # registry-mirrors is one of the settings the engine rereads on a reload,
-    # and it applies to docker.io alone. Every image is asked for by
-    # digest (tools/testimages/images.lock), so the mirror cannot serve another. Whatever does not arrive is left to
-    # the next step, so nothing here fails the job.
+    # and it applies to docker.io alone. Every image is asked for by digest
+    # (tools/testimages/images.lock), so the mirror cannot serve another.
+    # Whatever does not arrive is left to the next step, so nothing here fails
+    # the job.
+    #
+    # It runs after a cache hit too. An image loaded from a file has its tag and
+    # not its digest, and a test that needs the digest would then pull the tag
+    # itself, from Docker Hub, and get whatever it means that day. The layers are
+    # here already, so this fetches manifests.
     - name: Pull from the Docker Hub mirror, with no login
-      if: steps.images.outputs.cache-hit != 'true'
       shell: bash
       env:
         SHARD: ${{ inputs.shard }}

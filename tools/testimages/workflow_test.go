@@ -80,4 +80,11 @@ func TestWorkflows_RequiredNeedsEveryJobAMergeDependsOn(t *testing.T) {
 	if !strings.Contains(job, "needs: [ci, fast, containers, coverage]") || !strings.Contains(job, "if: always() &&") {
 		t.Errorf("the required job does not wait for every job, or is skipped when one fails:\n%s", job)
 	}
+	// A run that skips the job must not leave a check of that name behind.
+	if !strings.Contains(job, "name: ${{ github.event_name != 'schedule' && inputs.packages == '' && 'required' || 'required (not this run)' }}") {
+		t.Errorf("a run that skips the required job names its check required, which GitHub takes as a pass:\n%s", job)
+	}
+	if _, rest, _ := strings.Cut(ci, "\n  required:\n"); !strings.Contains(rest, `jq -e 'length > 0 and all(.[]; .result == "success")'`) {
+		t.Error("the required job no longer fails on every result but success")
+	}
 }

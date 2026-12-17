@@ -34483,3 +34483,30 @@ coverage could fall to nothing there.
 `tools/coverage-check` enforces it.
 
 **Lesson.** "Cannot be checked against this number" is a reason for a second number, not for none.
+
+## 1389. A branch's test run left a skipped check named `required` on the commit its pull request opens from (fixed before merge)
+
+**Symptom.** None shipped: a review of the branch that added the job found it, and the commit's checks showed it.
+
+**Root cause.** The one check a merge rule was to name, `required`, has an `if:`. A `make branch-containers` dispatch
+skips every job but its own, and GitHub posts a skipped job as a completed check of that name. A pull request opened
+from the same commit then shows `required` as passed until its own run reaches that job, about half an hour later.
+
+**Fix.** The job's name is an expression: `required` only in a run that tests a merge, and another name in a run that
+skips it. `TestWorkflows_RequiredNeedsEveryJobAMergeDependsOn` holds the expression.
+
+**Searched.** By "skipped" and "required check": 402 is a required check skipped by a failed need, not by another run.
+
+**Lesson.** A check belongs to the commit, not to the run. Ask what every workflow run on that commit posts under a
+required name.
+
+## 1390. The alert for a failed run said nothing when a job ran out of time (fixed before merge)
+
+**Symptom.** None shipped: found by the same review. Its own test asserted the silence as correct.
+
+**Root cause.** GitHub gives a job that passed its `timeout-minutes` the result `cancelled`, the same as one a person
+stopped, and `ci-alert.sh` treated that as no news.
+
+**Fix.** A canceled job counts as failed on the schedule and on main, where nothing but a person cancels a run.
+
+**Lesson.** For a watcher, every result that is not a pass is news until shown otherwise.

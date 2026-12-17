@@ -37,8 +37,8 @@ run-name: ${{ inputs.nonce && format('branch-containers {0}', inputs.nonce) || g
 #               code change to land (make govulncheck)
 #   required    passes only when ci, fast, containers and coverage did: the
 #               one check a merge rule needs to name
-#   alert       opens an issue when the scheduled run or main's own fails,
-#               and closes it when one passes
+#   alert       opens an issue when a job of the scheduled run or main's own
+#               fails, times out or is canceled, and closes it when one passes
 #
 # Every test job runs tools/testgate, which holds the runner to the one
 # memory and disk policy every other machine runs under
@@ -472,6 +472,12 @@ jobs:
     # the rule on GitHub stays right. It runs even when one failed: GitHub
     # counts a skipped required check as passed. An advisory leg of a matrix
     # (continue-on-error) does not fail its job.
+    #
+    # A run that does not test a merge (make branch-containers' dispatch, the
+    # schedule) skips this job, and its skipped check must not be named
+    # required: it would sit on the commit a pull request is then opened from,
+    # and GitHub would take it as a pass until the real one began.
+    name: ${{ github.event_name != 'schedule' && inputs.packages == '' && 'required' || 'required (not this run)' }}
     if: always() && github.event_name != 'schedule' && inputs.packages == ''
     needs: [ci, fast, containers, coverage]
     runs-on: ubuntu-24.04
