@@ -589,7 +589,9 @@ jobs:
           - os: macos-latest
             pinned: macos26
           - os: windows-latest
-            pinned: win25
+            # ImageOS, not the label: windows-2025 already runs the
+            # Visual Studio 2026 build of Server 2025 (win25-vs2026).
+            pinned: win25-vs2026
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
