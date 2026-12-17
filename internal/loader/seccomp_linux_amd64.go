@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && amd64
 
 // Package loader: the x86-64 numbers the system call filter is built from.
 package loader

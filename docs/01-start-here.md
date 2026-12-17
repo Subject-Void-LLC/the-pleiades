@@ -372,9 +372,10 @@ program built from [`examples/external_collection`](../examples/external_collect
 The honest limits: nothing verifies who built a program (the directory's ownership and
 permissions, an approval of each exact build with `pleiades collection approve`, and a
 SHA-256 checked before every run are the whole trust decision), there
-is no registry to publish or install one from, and loading needs Linux with Landlock,
-which confines every program to its own directory and the system files it needs, so
-it cannot read the credential store or your SSH keys. See
+is no registry to publish or install one from, and loading needs Linux with Landlock
+and seccomp, which confine every program to its own directory and the system files it
+needs, so it cannot read the credential store or your SSH keys or reach a local service
+through its socket. See
 [External Collections](11-extending-pleiades.md#external-collections).
 
 **Plan-time checking covers transports and capabilities.**

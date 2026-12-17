@@ -35,9 +35,9 @@ const (
 const killGrace = 5 * time.Second
 
 // responseGrace is how long the response channel is given to reach end
-// of file after the program itself has exited. A program that started a
-// background process may have handed it the channel, and that process
-// could hold it open forever; this bounds the wait.
+// of file after the program itself has exited. A process it left behind may
+// hold the channel; the supervisor has killed those by then, and this bounds
+// the wait for one it could not.
 const responseGrace = time.Second
 
 // Options configures Load and every proxy it registers.
@@ -83,6 +83,11 @@ type Options struct {
 	// any ReadPaths entry may be, contain, or sit inside one. The home
 	// directory is always protected against being granted whole.
 	ProtectedPaths []string
+
+	// OnlyDigest, when set, is the one build Inspect may run: bytes that hash
+	// to anything else are refused before they run, so what a person agreed to
+	// run is what runs.
+	OnlyDigest string
 
 	// waitDelay overrides killGrace. It is unexported because a deployment
 	// has no reason to tune it, while a test proving the escalation from

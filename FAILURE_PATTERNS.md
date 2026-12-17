@@ -1394,6 +1394,11 @@ Lesson) before debugging anything new, per `.AGENTS/AGENTS.md`.
 1388. One skipped test excused a package from its coverage floor (fixed)
 1389. A branch's test run left a skipped check named `required` on the commit its pull request opens from (fixed before merge)
 1390. The alert for a failed run said nothing when a job ran out of time (fixed before merge)
+1391. A confined external Collection could reach a container engine through its socket (fixed)
+1392. On Linux 5.13 to 6.1 a confined program could empty a file it could not read (fixed)
+1393. A process an external Collection started outlived its call (fixed)
+1394. `pleiades collection approve` ran the program before asking (fixed)
+1395. Two approvals at once kept one, so a revoked build could come back (fixed)
 
 Each line above is a failure pattern's title only. Full Symptom / Root cause / Fix / Lesson detail lives in [`FAILURE_PATTERNS_ARCHIVE.md`](FAILURE_PATTERNS_ARCHIVE.md), same entry numbers. Scan the index above before debugging anything new; open the matching archive entry only if a title looks relevant.
 

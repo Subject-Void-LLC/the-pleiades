@@ -434,3 +434,25 @@ func TestJudgeReport_NeverReadsTroubleAsSuccess(t *testing.T) {
 		})
 	}
 }
+
+// TestInspect_RunsOnlyTheBuildItWasHeldTo swaps in another build after a person
+// was shown the first: the new one must not run.
+func TestInspect_RunsOnlyTheBuildItWasHeldTo(t *testing.T) {
+	requireConfinement(t)
+	makeDumpable(t)
+	dir := programDir(t)
+	oneMethodProgram(t, dir, "loadertest.shown.run", false, `printf '{}' >&3`)
+	shown, err := ProgramDigest(dir, "loadertest_shown_run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := testOptions()
+	opts.OnlyDigest = shown
+	if _, _, err := Inspect(t.Context(), dir, "loadertest_shown_run", opts); err != nil {
+		t.Fatalf("the build that was shown did not run: %v", err)
+	}
+	writeProgram(t, dir, "loadertest_shown_run", "#!/bin/sh\nexit 9\n")
+	if _, _, err := Inspect(t.Context(), dir, "loadertest_shown_run", opts); err == nil || !strings.Contains(err.Error(), "it was not run") {
+		t.Errorf("another build under the same name: %v, want it refused unrun", err)
+	}
+}

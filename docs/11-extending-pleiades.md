@@ -850,9 +850,10 @@ pleiades doc --list example
 ```
 
 Nothing in the directory runs until you approve its exact build. `pleiades collection
-approve note` runs the program's `describe`, confined, shows its SHA-256 digest and
-every method it says it provides (what each needs, and whether it supports check mode),
-and asks. The approval is recorded, with your account name and the time, in
+approve note` shows the file and its SHA-256 digest and asks before it runs anything,
+since asking a program what it provides means running it. After a yes it runs that build's
+`describe`, confined, shows every method it says it provides (what each needs, and whether
+it supports check mode), and asks again. `--yes` answers both. The approval is recorded, with your account name and the time, in
 `.pleiades-approvals.json` inside the directory. A rebuilt program is a new build and
 must be approved again. For an image build, or to approve the next build on every
 Runner before it arrives, `pleiades collection approve note --digest sha256:<hex>`
@@ -1157,11 +1158,21 @@ directory, and checked every time:
   process's own starting environment under `/proc`. Instead, every run is confined with
   Linux's Landlock to its own directory, the system's libraries, certificates, resolver
   files and time zone database, your `known_hosts` file, `/dev/null`, and a private
-  temporary directory (its `TMPDIR`, removed when it exits). On a kernel with Landlock
+  temporary directory (its `TMPDIR`, removed when it exits). A system call filter
+  (seccomp) beside it refuses every Unix socket, since whoever reaches a container
+  engine's socket, or your own systemd's, can have that service read any file for them.
+  A program that talks to itself over a Unix socket must use a pipe or a stream
+  `socketpair` in its place. On a kernel with Landlock
   ABI 6 or later it also cannot signal The Pleiades. The Pleiades marks itself non-dumpable
   before starting a program, so the program can't read The Pleiades's memory or
   environment. Network access is not confined, since a method must reach devices on
   their own ports.
+- **Nothing outlives the call.** Each run has a supervisor, the same executable started
+  again outside the confinement. When the program ends, is canceled or runs out of time,
+  or when The Pleiades itself dies, the supervisor stops every process the program
+  started, one in a session of its own included, and the run logs how many there were. On
+  a kernel before Landlock ABI 6 (Linux 6.12) a hostile program can kill its supervisor;
+  the task then fails, saying a process may still run.
 - **Checks stay off locked devices.** A method's `Check` from an external program is
   never run against a simulate-locked device (a device nobody has approved for changes
   yet, which is where a read-only sync source puts every device it adds). The task is reported as not checked there, because
@@ -1195,8 +1206,10 @@ What this does not give you yet, stated plainly:
   `pleiades doc` marks the constraint "not checked".
   `forge new-external` writes the generating release as the program's constraint on a
   release build, and none on a development build.
+- **No limit on what a run uses.** Nothing caps a program's memory, processes or
+  temporary files, so one can still exhaust the machine while it runs.
 - **Linux only.** Loading needs Landlock (Linux 5.13 or later, enabled in the
-  kernel), so it is refused on an older kernel, on macOS, BSD and Windows, rather than
+  kernel) and seccomp on amd64 or arm64, so it is refused on an older kernel, on macOS, BSD and Windows, rather than
   running anything unconfined. WSL 2 is Linux and works.
 
 ## The sync plugin contract and its conformance suite

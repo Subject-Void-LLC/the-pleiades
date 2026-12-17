@@ -82,14 +82,14 @@ func approvedDigests(t *testing.T, dir, program string) []string {
 }
 
 // TestRunCollectionApprove_ShowsTheBuildAndRecordsTheAnswer covers the
-// approval an operator is asked for: the program is run, confined, to be
-// described, everything it says about itself is shown, and only "y"
-// records the build it showed. "n" records nothing and fails, so a script
+// approval an operator is asked for: once they agree to run it the program is
+// run, confined, to be described, everything it says about itself is shown, and
+// only a second "y" records the build it showed. "n" records nothing and fails, so a script
 // that pipes the wrong thing does not approve code by accident.
 func TestRunCollectionApprove_ShowsTheBuildAndRecordsTheAnswer(t *testing.T) {
 	dir := collectionFixture(t)
 
-	answering(t, "n\n")
+	answering(t, "y\nn\n")
 	var refusedOut string
 	err := captureRun(t, &refusedOut, func() error { return runCollection([]string{"approve", "note"}) })
 	if err == nil || !strings.Contains(err.Error(), "not approved") {
@@ -110,7 +110,7 @@ func TestRunCollectionApprove_ShowsTheBuildAndRecordsTheAnswer(t *testing.T) {
 		t.Fatalf("answering n recorded %v", got)
 	}
 
-	answering(t, "y\n")
+	answering(t, "y\ny\n")
 	var approvedOut string
 	if err := captureRun(t, &approvedOut, func() error { return runCollection([]string{"approve", "note"}) }); err != nil {
 		t.Fatalf("answering y = %v", err)
@@ -255,5 +255,37 @@ func TestRunCollection_RefusesWhatItCannotAct(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), collectionsDirEnv+" is not set") {
 			t.Errorf("%v with no directory named = %v, want it to name %s", args, err, collectionsDirEnv)
 		}
+	}
+}
+
+// TestRunCollectionApprove_AsksBeforeItRunsAnything covers a program nobody has
+// agreed to run: until the first "y" it must not start, since starting it is
+// the risk the question is about. Each answer but yes records nothing.
+func TestRunCollectionApprove_AsksBeforeItRunsAnything(t *testing.T) {
+	dir := collectionFixture(t)
+	// Every describe is refused by the program itself, so any run at all ends in
+	// its error in place of the refusal this test wants.
+	program := "#!/bin/sh\necho 'the program ran' >&2\nexit 9\n"
+	if err := os.WriteFile(filepath.Join(dir, "note"), []byte(program), 0o700); err != nil { // #nosec G306 -- a test program that must be executable
+		t.Fatal(err)
+	}
+	for _, answer := range []string{"n\n", "\n", "", "n\ny\n"} {
+		answering(t, answer)
+		var out string
+		err := captureRun(t, &out, func() error { return runCollection([]string{"approve", "note"}) })
+		if err == nil || !strings.Contains(err.Error(), "nothing was run") {
+			t.Errorf("answering %q = %v, want nothing run", answer, err)
+		}
+		if !strings.Contains(out, "sha256:") || !strings.Contains(out, filepath.Join(dir, "note")) {
+			t.Errorf("the question does not show which file and build it is about:\n%s", out)
+		}
+	}
+	answering(t, "y\n")
+	var out string
+	if err := captureRun(t, &out, func() error { return runCollection([]string{"approve", "note"}) }); err == nil || !strings.Contains(err.Error(), "the program ran") {
+		t.Errorf("agreeing to run it = %v, want the program's own failure", err)
+	}
+	if got := approvedDigests(t, dir, "note"); len(got) != 0 {
+		t.Errorf("recorded %v", got)
 	}
 }

@@ -735,10 +735,10 @@ var Root = Command{
 				{
 					Name:       "approve",
 					Positional: "<program>",
-					Synopsis:   "approve a build of a program in PLEIADES_COLLECTIONS_DIR, after showing what it says it provides",
+					Synopsis:   "approve a build of a program in PLEIADES_COLLECTIONS_DIR, asking before it runs the program to show what it provides and again before it records the approval",
 					Flags: []Flag{
 						{Name: "digest", Type: "string", Default: "", Doc: "approve this build (sha256:<hex>) without inspecting the program, for an image build or a rolling upgrade"},
-						{Name: "yes", Type: "bool", Default: "false", Doc: "approve without asking, after still showing what the program provides"},
+						{Name: "yes", Type: "bool", Default: "false", Doc: "answer yes to both questions, still showing what the program provides"},
 					},
 					Examples: []string{
 						"pleiades collection approve note",

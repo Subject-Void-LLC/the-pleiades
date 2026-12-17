@@ -20,8 +20,8 @@ export PLEIADES_COLLECTIONS_DIR=~/pleiades-collections
 pleiades collection approve note
 ```
 
-`pleiades collection approve` shows the build's digest and what it says it provides, and asks
-before recording it. Nothing in the directory runs until its exact build is approved, and a
+`pleiades collection approve` shows the build's digest, asks before it runs the program to list
+what it provides, and asks again before recording it. Nothing in the directory runs until its exact build is approved, and a
 rebuild has to be approved again. The build line is reproducible: the same commit builds to the
 same digest in any checkout, so someone else can check an approval by building it themselves
 (see "Building it reproducibly" in the guide below).
@@ -31,7 +31,8 @@ anyone else. Every file in it must be a program you own with the same rule. The 
 to load the directory otherwise, because every program in it runs as your user. Each run is
 confined with Linux's Landlock to the program's own directory, the system files it needs, your
 `known_hosts` file and a private temporary directory, so it cannot read your credential store or
-SSH keys; loading is refused where Landlock is unavailable.
+SSH keys. It cannot open a Unix socket either, and what it starts is stopped when its call ends;
+loading is refused where Landlock is unavailable.
 
 ## Use it
 

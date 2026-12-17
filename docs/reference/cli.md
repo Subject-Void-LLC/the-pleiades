@@ -802,14 +802,14 @@ approve, revoke and list the external Collection builds allowed to run (see 'ple
 
 ### pleiades collection approve
 
-approve a build of a program in PLEIADES_COLLECTIONS_DIR, after showing what it says it provides
+approve a build of a program in PLEIADES_COLLECTIONS_DIR, asking before it runs the program to show what it provides and again before it records the approval
 
 `pleiades collection approve <program> [flags]`
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | --digest | `string` | - | approve this build (sha256:<hex>) without inspecting the program, for an image build or a rolling upgrade |
-| --yes | `bool` | `false` | approve without asking, after still showing what the program provides |
+| --yes | `bool` | `false` | answer yes to both questions, still showing what the program provides |
 
 `pleiades collection approve note`
 

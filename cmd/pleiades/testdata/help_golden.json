@@ -107,12 +107,12 @@
   "collection --help": {
     "code": 0,
     "stdout": "",
-    "stderr": "usage: pleiades collection \u003ccommand\u003e [flags]\n\ncommands:\n  approve  approve a build of a program in PLEIADES_COLLECTIONS_DIR, after showing what it says it provides\n  revoke   withdraw a program's approvals, so it stops running from its next call\n  list     list the external Collection protocols this build speaks and every approved build, who approved it and when\n"
+    "stderr": "usage: pleiades collection \u003ccommand\u003e [flags]\n\ncommands:\n  approve  approve a build of a program in PLEIADES_COLLECTIONS_DIR, asking before it runs the program to show what it provides and again before it records the approval\n  revoke   withdraw a program's approvals, so it stops running from its next call\n  list     list the external Collection protocols this build speaks and every approved build, who approved it and when\n"
   },
   "collection -h": {
     "code": 0,
     "stdout": "",
-    "stderr": "usage: pleiades collection \u003ccommand\u003e [flags]\n\ncommands:\n  approve  approve a build of a program in PLEIADES_COLLECTIONS_DIR, after showing what it says it provides\n  revoke   withdraw a program's approvals, so it stops running from its next call\n  list     list the external Collection protocols this build speaks and every approved build, who approved it and when\n"
+    "stderr": "usage: pleiades collection \u003ccommand\u003e [flags]\n\ncommands:\n  approve  approve a build of a program in PLEIADES_COLLECTIONS_DIR, asking before it runs the program to show what it provides and again before it records the approval\n  revoke   withdraw a program's approvals, so it stops running from its next call\n  list     list the external Collection protocols this build speaks and every approved build, who approved it and when\n"
   },
   "collection approve --help": {
     "code": 0,

@@ -347,9 +347,10 @@ var registerMethod = collection.Register
 
 // Inspect checks the program named program in dir exactly as Load would
 // (the directory, the program's file, its reach) and runs its describe,
-// confined, whether or not the build is approved yet. It is what
-// `pleiades collection approve` shows a person before they approve a
-// build: its digest and every method it says it provides. It registers
+// confined, whether or not the build is approved yet (Options.OnlyDigest
+// holds it to one build). It is what `pleiades collection approve` shows a
+// person before they approve a build, once they have agreed to run it: its
+// digest and every method it says it provides. It registers
 // nothing and hands the program nothing but the describe command.
 func Inspect(ctx context.Context, dir, program string, opts Options) (string, external.Description, error) {
 	o := opts.withDefaults()
@@ -376,6 +377,9 @@ func Inspect(ctx context.Context, dir, program string, opts Options) (string, ex
 		return "", external.Description{}, fmt.Errorf("program %s %w", path, err)
 	}
 	defer func() { _ = prog.Close() }()
+	if o.OnlyDigest != "" && digest != o.OnlyDigest {
+		return "", external.Description{}, fmt.Errorf("program %s changed since it was shown (shown: %s; now: %s), so it was not run", path, o.OnlyDigest, digest)
+	}
 	if !o.unconfined {
 		if err := protectProcess(); err != nil {
 			return "", external.Description{}, err
