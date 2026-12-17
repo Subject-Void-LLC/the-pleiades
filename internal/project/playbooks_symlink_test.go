@@ -29,7 +29,8 @@ func TestGitSyncer_PlaybooksNeverListsThroughALinkOutOfTheCheckout(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			origin, _ := newRepo(t, map[string]string{"site.yml": "- hosts: all\n"})
 			if err := os.Symlink(target, filepath.Join(origin, "playbooks")); err != nil {
-				t.Fatal(err)
+				// Windows makes a link only with a privilege a test may lack.
+				t.Skipf("this machine cannot make a link: %v", err)
 			}
 			repo, err := gogit.PlainOpen(origin)
 			if err != nil {

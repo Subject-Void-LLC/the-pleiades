@@ -679,20 +679,27 @@ func (s requestSpec) client(deviceTLS *tls.Config) *nethttp.Client {
 	return client
 }
 
-// checkRedirect follows a redirect from a URL the task named, and drops
-// every header the task wrote once the redirect leaves the first request's
-// origin (another host or port, or https to http). net/http drops only
-// Authorization, Cookie and WWW-Authenticate there and copies the rest, so
-// a key in X-API-Key once reached whichever host the first one pointed at.
+// checkRedirect follows a redirect from a URL the task named. Once the
+// redirect leaves the first request's origin (another host or port, or https
+// to http) it drops every header the task wrote and the Referer, which names
+// the first URL with its query, and it refuses a hop that would send the
+// task's body again (a 307 or 308). net/http drops only Authorization, Cookie
+// and WWW-Authenticate there and copies the rest, so a key in X-API-Key once
+// reached whichever host the first one pointed at.
 func (s requestSpec) checkRedirect(req *nethttp.Request, via []*nethttp.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
-	if !httpapi.SameOrigin(via[0].URL, req.URL) {
-		for name := range s.headers {
-			req.Header.Del(name)
-		}
+	if httpapi.SameOrigin(via[0].URL, req.URL) {
+		return nil
 	}
+	if req.Body != nil && req.Body != nethttp.NoBody {
+		return fmt.Errorf("refusing a redirect to %s that would send the request body to another origin", req.URL.Redacted())
+	}
+	for name := range s.headers {
+		req.Header.Del(name)
+	}
+	req.Header.Del("Referer")
 	return nil
 }
 

@@ -29,7 +29,7 @@ func TestRunInventorySync_RefusesANameNoURLCarries(t *testing.T) {
 		device("id-dotdot", "..", "10.0.0.3")+`]}`)
 
 	out := captureStdout(t, func() {
-		if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir}); err != nil {
+		if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir}); err != nil {
 			t.Fatalf("inventory sync: %v", err)
 		}
 	})

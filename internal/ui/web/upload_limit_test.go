@@ -20,7 +20,10 @@ func TestUpdate_AnOversizedUploadIsNeverSpooled(t *testing.T) {
 	for _, target := range []string{"/ui/nosuchresource/alpha", "/ui/" + gadgetView + "/alpha"} {
 		t.Run(target, func(t *testing.T) {
 			dir := t.TempDir()
+			// os.TempDir reads TMPDIR on Unix and TMP or TEMP on Windows.
 			t.Setenv("TMPDIR", dir)
+			t.Setenv("TMP", dir)
+			t.Setenv("TEMP", dir)
 
 			var body bytes.Buffer
 			form := multipart.NewWriter(&body)

@@ -68,7 +68,7 @@ func TestRun_EscapesAnUpstreamNameInACommandsError(t *testing.T) {
 					version.Load().(string) + `","reachabilityStatus":"Reachable","collectionStatus":"Managed"}]}`
 			})
 			captureStdout(t, func() {
-				if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir}); err != nil {
+				if err := runInventorySync([]string{"--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir}); err != nil {
 					t.Fatalf("first sync: %v", err)
 				}
 			})
@@ -83,7 +83,7 @@ func TestRun_EscapesAnUpstreamNameInACommandsError(t *testing.T) {
 			var code int
 			stderr := captureStderr(t, func() {
 				captureStdout(t, func() {
-					code = run([]string{"inventory", "sync", "--plugin", "catalyst_center", "--endpoint", srv.URL, "--dir", dir})
+					code = run([]string{"inventory", "sync", "--plugin", "catalyst_center", "--endpoint", srv.URL, "--set", "allow_plaintext_credentials=true", "--dir", dir})
 				})
 			})
 			if code == 0 {

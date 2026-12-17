@@ -108,7 +108,7 @@ func FuzzBaseURL(f *testing.F) {
 	f.Add("https://host\x00.evil.test")
 
 	f.Fuzz(func(t *testing.T, baseURL string) {
-		c, err := catalystcenter.New(baseURL, "user", "pass")
+		c, err := catalystcenter.New(baseURL, "user", "pass", catalystcenter.WithPlaintextCredentials(true))
 		if err != nil {
 			return
 		}
