@@ -251,6 +251,10 @@ var secretNamedButValidated = map[string]struct {
 		reason:   "a flag validated as a boolean",
 		baseline: map[string]any{"api_base": "http://10.0.0.5"},
 	},
+	"catalyst_center/http_allow_plaintext_credentials": {
+		reason:   "a flag validated as a boolean",
+		baseline: map[string]any{"catalyst_base_url": "http://10.0.0.5"},
+	},
 }
 
 // notSecret reports whether typ/key is on secretNamedButValidated and its
