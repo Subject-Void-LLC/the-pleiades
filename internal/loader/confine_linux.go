@@ -7,8 +7,6 @@ package loader
 import (
 	"errors"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -123,49 +121,10 @@ func (a accessClass) rights() uint64 {
 	}
 }
 
-// startConfined starts cmd with the program confined to rules.
-//
-// Landlock restricts the thread that asks for it, and a new process
-// inherits the restriction of the thread that started it. So a goroutine
-// locks itself to an OS thread, restricts that thread, and starts the
-// program from it (confineAndStart). The thread is never unlocked: a
-// goroutine that exits while locked takes its thread with it, so no other
-// goroutine ever runs on a confined thread. The Go runtime also never
-// clones a locked thread to make a new one (it asks its template thread
-// instead), so the restriction cannot spread to the rest of the process
-// that way either.
-func startConfined(cmd *exec.Cmd, rules []confineRule, abi int) error {
-	errc := make(chan error, 1)
-	go confineAndStart(cmd, rules, abi, errc)
-	return <-errc
-}
-
-// confineAndStart is startConfined's goroutine. It never restricts the
-// process's main thread. That thread cannot exit, so Go parks it forever
-// instead, and it is the thread a signal to this process's ID is checked
-// against: restricting it would put The Pleiades inside the program's own
-// domain, where the program may signal it. Found by
-// TestConfinement_AProgramReachesOnlyWhatItWasHanded, whose program could
-// signal its parent whenever the scheduler happened to pick that thread.
-// On the main thread this goroutine holds it, so the goroutine it starts
-// cannot be scheduled there, and passes the work on.
-func confineAndStart(cmd *exec.Cmd, rules []confineRule, abi int, errc chan<- error) {
-	runtime.LockOSThread()
-	if unix.Gettid() == unix.Getpid() {
-		inner := make(chan error, 1)
-		go confineAndStart(cmd, rules, abi, inner)
-		err := <-inner
-		runtime.UnlockOSThread()
-		errc <- err
-		return
-	}
-	errc <- restrictThreadAndStart(cmd, rules, abi)
-}
-
-// restrictThreadAndStart builds the Landlock ruleset for rules, restricts
-// the calling thread to it, and starts cmd. It must run on a thread that
-// is locked and will never be unlocked (startConfined).
-func restrictThreadAndStart(cmd *exec.Cmd, rules []confineRule, abi int) error {
+// restrictThread confines the calling thread to rules and puts it under the
+// system call filter. It must run on a thread that is locked and will never be
+// unlocked (launch).
+func restrictThread(rules []confineRule, abi int) error {
 	handled := handledRights(abi)
 	// x/sys v0.49 names the fields as the kernel's header does
 	// (handled_access_fs) and adds the quiet ones, left zero: the kernel
@@ -173,35 +132,18 @@ func restrictThreadAndStart(cmd *exec.Cmd, rules []confineRule, abi int) error {
 	// one than it knows when the extra bytes are zero, so an older kernel
 	// reads the same ruleset as before.
 	attr := unix.LandlockRulesetAttr{Handled_access_fs: handled, Scoped: scopes(abi)}
-	// #nosec G103 -- the Landlock system calls take a pointer to a kernel
-	// structure; attr is a local that outlives the call, and x/sys defines
-	// its layout from the kernel's own header.
-	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
-	if errno != 0 {
-		return fmt.Errorf("failed to create the program's Landlock ruleset: %w", errno)
-	}
-	ruleset := int(fd)
-	defer func() { _ = unix.Close(ruleset) }()
-
-	for _, r := range rules {
-		if err := addRule(ruleset, r, handled); err != nil {
-			return err
+	err := enterDomain(&attr, func(ruleset int) error {
+		for _, r := range rules {
+			if err := addRule(ruleset, r, handled); err != nil {
+				return err
+			}
 		}
-	}
-
-	// Landlock refuses to restrict a thread that could still gain
-	// privileges by executing a setuid program. This applies to this
-	// thread and what it starts, never to the rest of the process.
-	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-		return fmt.Errorf("failed to set no_new_privs for the program: %w", err)
-	}
-	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(ruleset), 0, 0); errno != 0 {
-		return fmt.Errorf("failed to apply the program's Landlock ruleset: %w", errno)
-	}
-	if err := restrictCalls(abi); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	return cmd.Start()
+	return restrictCalls(abi)
 }
 
 // addRule grants r's access beneath r.path in ruleset. An optional path
@@ -226,7 +168,7 @@ func addRule(ruleset int, r confineRule, handled uint64) error {
 	}
 
 	attr := unix.LandlockPathBeneathAttr{Allowed_access: access, Parent_fd: int32(pathFD)} // #nosec G115 -- a file descriptor always fits in 32 bits.
-	// #nosec G103 -- as in restrictThreadAndStart: a pointer to a local
+	// #nosec G103 -- as in enterDomain: a pointer to a local
 	// kernel structure for the duration of one system call.
 	if _, _, errno := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, uintptr(ruleset), unix.LANDLOCK_RULE_PATH_BENEATH,
 		uintptr(unsafe.Pointer(&attr)), 0, 0, 0); errno != 0 {

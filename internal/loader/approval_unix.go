@@ -152,10 +152,15 @@ func Revoke(dir, program, digest string) (int, error) {
 		return 0, err
 	}
 	unlock, err := lockApprovals(root)
-	if err != nil {
+	switch {
+	case err == nil:
+		defer unlock()
+	case !errors.Is(err, errApprovalsHeld):
 		return 0, err
+		// Otherwise go on without it. A program can read this directory, so it
+		// can hold the lock for as long as it runs, and must not be able to
+		// keep its own approval from being withdrawn.
 	}
-	defer unlock()
 	approvals, err := readApprovals(root)
 	if err != nil {
 		return 0, err

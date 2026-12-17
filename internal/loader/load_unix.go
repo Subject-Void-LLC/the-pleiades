@@ -345,6 +345,13 @@ func descriptorFor(prog *program, c candidate, m external.DescribedMethod) colle
 // prove the refusal names every method already registered.
 var registerMethod = collection.Register
 
+// Available reports why this machine cannot run external Collections, or nil
+// when it can, so a caller can say so before asking a person anything.
+func Available() error {
+	_, err := confinementAvailable()
+	return err
+}
+
 // Inspect checks the program named program in dir exactly as Load would
 // (the directory, the program's file, its reach) and runs its describe,
 // confined, whether or not the build is approved yet (Options.OnlyDigest

@@ -265,7 +265,9 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mode, out runOutcome, secrets []string) (wire.ChildResponse, error) {
 	name := fmt.Sprintf("external collection method %q (%s)", fqcn, p.path)
 	stderr := stderrForMessage(redact.Text(secrets, out.stderr.String()))
+	warnLeft(p.opts.Logger, p.path, fqcn, out.left)
 
+	var unstarted notStarted
 	switch {
 	case out.startErr != nil && ctx.Err() != nil:
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled before it started: %w", name, ctx.Err())
@@ -277,17 +279,14 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 		return wire.ChildResponse{}, fmt.Errorf("%s was canceled: %w (stderr: %q)", name, out.canceled, stderr)
 	case out.timedOut:
 		return wire.ChildResponse{}, fmt.Errorf("%s did not finish within %s and was stopped (stderr: %q)", name, p.opts.InvokeTimeout, stderr)
+	case errors.As(out.runErr, &unstarted):
+		return wire.ChildResponse{}, fmt.Errorf("%s could not be started: %s", name, string(unstarted))
 	case out.resp.oversize:
 		return wire.ChildResponse{}, fmt.Errorf("%s wrote a response over the %d-byte limit (stderr: %q)", name, p.opts.MaxResponse, stderr)
 	case out.runErr != nil && !errors.Is(out.runErr, exec.ErrWaitDelay):
 		return wire.ChildResponse{}, fmt.Errorf("%s exited with an error: %v (stderr: %q)", name, out.runErr, stderr)
 	case out.resp.err != nil && !out.heldOpen:
 		return wire.ChildResponse{}, fmt.Errorf("%s: reading its response failed: %w", name, out.resp.err)
-	}
-
-	if out.left > 0 {
-		p.opts.Logger.Warn("external collection left processes running after its call; they were stopped",
-			"program", p.path, "fqcn", fqcn, "processes", out.left)
 	}
 
 	resp, err := decodeResponse(out.resp.data)
@@ -342,6 +341,15 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 		return wire.ChildResponse{Facts: resp.Facts}, resp.Failure(termsafe.EscapeLine(redact.Text(secrets, resp.Error)))
 	}
 	return resp, nil
+}
+
+// warnLeft logs that a run left processes behind, however it ended. what is the
+// method called, or describe.
+func warnLeft(logger *slog.Logger, program, what string, left int) {
+	if left > 0 && logger != nil {
+		logger.Warn("external collection left processes running after its call; they were stopped",
+			"program", program, "call", what, "processes", left)
+	}
 }
 
 // errUnsafeFactKey is decodeResponse's refusal of a stat name.

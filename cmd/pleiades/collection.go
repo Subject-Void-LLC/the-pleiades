@@ -94,6 +94,9 @@ func runCollectionApprove(args []string) error {
 	}
 
 	if *digest == "" {
+		if err := loader.Available(); err != nil {
+			return err
+		}
 		shown, err := loader.ProgramDigest(dir, program)
 		if err != nil {
 			return err

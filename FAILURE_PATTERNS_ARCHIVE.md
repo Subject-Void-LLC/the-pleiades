@@ -34551,7 +34551,15 @@ leaves it.
 It is handed every orphan, and kills and reaps until it has no child, when the program ends, is canceled, or its
 caller dies.
 
-**Lesson.** A child is not its tree. Where what it starts must end too, something has to inherit the orphans.
+**What review found in the first version.** (1) The supervisor confined a thread of its own to start the program from.
+Landlock judges a signal by the thread it is aimed at, so for a moment the program could kill its supervisor. A separate
+launcher now confines itself and becomes the program. (2) Killing a generation at a time lost to a chain of 1,500
+processes. From ABI 6 one `kill(-1)` from a thread whose domain holds only the program ends all of them. (3) A program
+that used up the user's processes crashed the supervisor, whose runtime could not start a thread; it starts them first
+now. (4) A cancel before the program started said something might still run.
+
+**Lesson.** A child is not its tree. Where what it starts must end too, something has to inherit the orphans, and that
+something is itself a target. Kill by process ID only what you have not yet reaped: a grandchild's ID may be a stranger's.
 
 ## 1394. `pleiades collection approve` ran the program before asking (fixed)
 

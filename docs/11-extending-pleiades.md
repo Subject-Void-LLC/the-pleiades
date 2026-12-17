@@ -1159,20 +1159,23 @@ directory, and checked every time:
   Linux's Landlock to its own directory, the system's libraries, certificates, resolver
   files and time zone database, your `known_hosts` file, `/dev/null`, and a private
   temporary directory (its `TMPDIR`, removed when it exits). A system call filter
-  (seccomp) beside it refuses every Unix socket, since whoever reaches a container
+  (seccomp) beside it refuses it any Unix socket but a pair joined to itself, since whoever reaches a container
   engine's socket, or your own systemd's, can have that service read any file for them.
   A program that talks to itself over a Unix socket must use a pipe or a stream
-  `socketpair` in its place. On a kernel with Landlock
+  `socketpair` in its place. A program that makes 32-bit system calls is ended. On a kernel with Landlock
   ABI 6 or later it also cannot signal The Pleiades. The Pleiades marks itself non-dumpable
   before starting a program, so the program can't read The Pleiades's memory or
   environment. Network access is not confined, since a method must reach devices on
-  their own ports.
+  their own ports, so a service listening on this machine's own TCP ports, a container
+  engine's included, is in a program's reach.
 - **Nothing outlives the call.** Each run has a supervisor, the same executable started
   again outside the confinement. When the program ends, is canceled or runs out of time,
   or when The Pleiades itself dies, the supervisor stops every process the program
-  started, one in a session of its own included, and the run logs how many there were. On
-  a kernel before Landlock ABI 6 (Linux 6.12) a hostile program can kill its supervisor;
-  the task then fails, saying a process may still run.
+  started, one in a session of its own included, and the run logs how many there were. The
+  program is first asked to end and given its few seconds to clean up. On a kernel before
+  Landlock ABI 6 (Linux 6.12) a hostile program can kill its supervisor, or start
+  processes faster than the 5 seconds allowed can clear them; the task then fails, saying
+  a process may still run.
 - **Checks stay off locked devices.** A method's `Check` from an external program is
   never run against a simulate-locked device (a device nobody has approved for changes
   yet, which is where a read-only sync source puts every device it adds). The task is reported as not checked there, because

@@ -161,11 +161,11 @@ var probeSeccomp = func() error {
 
 // restrictCalls puts the calling thread, and everything it starts, under the
 // filter. The thread must already have no_new_privs, and must be one that is
-// never used again (startConfined).
+// never used again (launch).
 func restrictCalls(abi int) error {
 	f := programFilter(abi)
 	prog := unix.SockFprog{Len: uint16(len(f)), Filter: &f[0]} // #nosec G115 -- well under a hundred instructions.
-	// #nosec G103 -- as in restrictThreadAndStart: a pointer to a local kernel
+	// #nosec G103 -- as in enterDomain: a pointer to a local kernel
 	// structure for the duration of one system call.
 	_, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, 0, uintptr(unsafe.Pointer(&prog)))
 	runtime.KeepAlive(f)

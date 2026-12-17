@@ -60,7 +60,12 @@ func superviseHere(t *testing.T, script string, change func(*supervisorSpec), du
 			during(held)
 		}()
 	}
-	return runSupervised(string(arg), life, response, program)
+	started := false
+	r := runSupervised(string(arg), life, program, func() *os.File { return response }, func() { started = true })
+	if !started {
+		t.Error("the program was started without saying so first")
+	}
+	return r
 }
 
 // TestRunSupervised_EachWayARunEnds covers a clean end, a failure, a program
@@ -90,7 +95,8 @@ func TestRunSupervised_EachWayARunEnds(t *testing.T) {
 		{name: "a process in another session", script: "setsid sleep 300 & exit 0", left: 1},
 		{name: "one that ends when asked", script: "trap 'exit 5' TERM; touch ready; while :; do sleep 0.01; done", during: term, ended: "exit status 5"},
 		{name: "one that ignores it", script: "trap '' TERM; touch ready; while :; do sleep 0.01; done", during: term, ended: "signal: killed"},
-		{name: "one whose caller is gone", script: "touch ready; exec sleep 300", during: func(held *os.File) { _ = held.Close() }, ended: "signal: killed"},
+		{name: "one whose caller is gone", script: "touch ready; exec sleep 300", during: func(held *os.File) { _ = held.Close() }, ended: "signal: terminated"},
+		{name: "one whose caller is gone cleans up first", script: "trap 'sleep 0.1; exit 5' TERM; touch ready; while :; do sleep 0.01; done", change: func(s *supervisorSpec) { s.Grace = 10 * time.Second }, during: func(held *os.File) { _ = held.Close() }, ended: "exit status 5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "confined" {
@@ -108,23 +114,22 @@ func TestRunSupervised_EachWayARunEnds(t *testing.T) {
 			}
 		})
 	}
-	if r := runSupervised("{", os.Stdin, nil, nil); r.StartError == "" {
+	if r := runSupervised("{", os.Stdin, nil, nil, nil); r.StartError == "" {
 		t.Error("an argument that cannot be read started something")
 	}
 }
 
-// TestSweep_SaysWhenItCouldNotFinish gives a sweep no time at all, with a
-// process that cannot be gone yet: it must say so and not claim a clean end.
+// TestSweep_SaysWhenItCouldNotFinish gives a sweep a process that its kill does
+// not end: it must say so and not claim a clean end.
 func TestSweep_SaysWhenItCouldNotFinish(t *testing.T) {
 	pid, err := syscall.ForkExec("/bin/sleep", []string{"sleep", "300"}, &syscall.ProcAttr{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, remaining := sweep(-time.Second)
-	if left, after := sweep(sweepBudget); after {
-		t.Errorf("process %d could not be cleared (%d seen)", pid, left)
+	if left, remaining := sweep(20*time.Millisecond, func() {}); !remaining {
+		t.Errorf("sweep = %d, %v with a process still there, want it said", left, remaining)
 	}
-	if !remaining {
-		t.Log("the process ended within the first pass, so nothing was left to report")
+	if left, remaining := sweep(sweepBudget, killChildren); remaining {
+		t.Errorf("process %d could not be cleared (%d seen)", pid, left)
 	}
 }

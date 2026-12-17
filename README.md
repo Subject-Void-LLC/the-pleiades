@@ -80,8 +80,8 @@ tested today; nothing here is aspirational. Read this section before the rest.
 - **Collections can be written out of tree.** A separate program built with the
   public `pkg/external` SDK runs beside The Pleiades, never copied onto a device, and its
   methods register like built-in ones. Linux only: each run is confined with Landlock
-  to its own directory and a private temporary directory, loading is refused
-  altogether on platforms that lack it, and a program must be on an approval list of
+  and seccomp to its own directory and a private temporary directory, loading is refused
+  altogether where either is missing, and a program must be on an approval list of
   exact builds whose SHA-256 is re-checked before every run. There is no signature
   verification and no registry.
 - **Day-two operations are real.** The deployment upgrades, rolls back and restores

@@ -909,10 +909,10 @@ Every run is confined with Linux Landlock (`internal/loader/confine*.go`) to its
 directory, system files, known_hosts, a private TMPDIR and `PLEIADES_COLLECTIONS_READ_PATHS`
 grants (never one reaching `.pleiades/` or containing the home directory), and the parent
 marks itself non-dumpable first (FAILURE_PATTERNS 251, 254). A seccomp filter
-(`internal/loader/seccomp_linux.go`) refuses it every Unix socket, and a supervisor
+(`internal/loader/seccomp_linux.go`) refuses it any Unix socket but a pair joined to itself, and a supervisor
 (`supervise_linux.go`, this executable re-run from the loader's `init`) stops whatever it started when the
-call ends. `collection approve` asks before it runs the program at all. Memory and process counts are not capped; loading is refused wherever
-Landlock is absent, which is every platform but Linux. `forge new-external` scaffolds one. Device types and
+call ends, at one stroke from Landlock ABI 6 (`launch_linux.go`) and within 5 seconds at best before it. `collection approve` asks before it runs the program at all. Memory and process counts are not capped; loading is refused wherever
+Landlock or the filter is absent: every platform but Linux on amd64 or arm64. `forge new-external` scaffolds one. Device types and
 sync plugins remain `internal/`-only (see `docs/11-extending-pleiades.md`).
 
 ### Control plane API (`cmd/controller`, `internal/api`)

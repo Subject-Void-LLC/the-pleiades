@@ -310,9 +310,28 @@ pw=$(printf '%s' "$req" | sed -n 's/.*"password":"\([^"]*\)".*/\1/p')
 	}
 }
 
+// TestCollect_StopsWaitingForAHeldChannel covers the response channel by
+// itself, held open by something that never lets go: what was written is
+// returned once the grace ends. A supervised call cannot reach this while its
+// supervisor clears what the program left, which is why it is asked directly.
+func TestCollect_StopsWaitingForAHeldChannel(t *testing.T) {
+	ch, write, err := openResponseChannel(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = write.Close() })
+	if _, err := write.WriteString(`{"changed":true}`); err != nil {
+		t.Fatal(err)
+	}
+	res, held := ch.collect(50 * time.Millisecond)
+	if !held || string(res.data) != `{"changed":true}` {
+		t.Errorf("collect = %q, held %v; want the answer and that it was held", res.data, held)
+	}
+}
+
 // TestProxy_ToleratesAProcessHoldingTheChannelOpen proves a program that
 // answers and leaves a background process holding file descriptor 3 does
-// not hang the call: the complete answer is used once the grace ends.
+// not hang the call: the process is stopped and the complete answer is used.
 func TestProxy_ToleratesAProcessHoldingTheChannelOpen(t *testing.T) {
 	dir := programDir(t)
 	fqcn := "loadertest.linger.run"

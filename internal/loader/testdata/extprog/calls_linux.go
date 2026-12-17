@@ -3,6 +3,8 @@
 package main
 
 import (
+	"fmt"
+	"strconv"
 	"syscall"
 	"unsafe"
 
@@ -12,7 +14,8 @@ import (
 // tryCalls attempts each way round the system call filter and reports what the
 // kernel said: a datagram pair aimed at the Unix socket in "datagram", an
 // io_uring, a pair of streams, which is allowed, and each way to empty the file
-// in "empty" without opening it for writing.
+// in "empty" without opening it for writing. It also counts the threads of its
+// parent it may signal, and says whether the descriptor "descriptor" is open.
 func tryCalls(rc sdk.RunbookContext, params map[string]any) error {
 	report := map[string]error{}
 	if path, _ := params["datagram"].(string); path != "" {
@@ -40,6 +43,24 @@ func tryCalls(rc sdk.RunbookContext, params map[string]any) error {
 				_ = syscall.Close(fd)
 			}
 			report["empty_"+name] = err
+		}
+	}
+	// Thread IDs come from the same numbers as process IDs, and the parent's
+	// were all given out between its own and this process's.
+	threads := 0
+	for tid := syscall.Getppid(); tid < syscall.Getpid(); tid++ {
+		if _, _, errno := syscall.Syscall(syscall.SYS_TGKILL, uintptr(syscall.Getppid()), uintptr(tid), 0); errno == 0 {
+			threads++
+		}
+	}
+	if err := rc.SetStat("signal_parent_threads", threads); err != nil {
+		return err
+	}
+	if fd, err := strconv.Atoi(fmt.Sprint(params["descriptor"])); err == nil {
+		_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+		report["descriptor"] = nil
+		if errno != 0 {
+			report["descriptor"] = errno
 		}
 	}
 	for name, err := range report {

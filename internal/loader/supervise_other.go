@@ -8,10 +8,8 @@ import "os/exec"
 
 // start starts cmd and returns the function that waits for it.
 func (s *sandbox) start(cmd *exec.Cmd) (wait func() (left int, err error), err error) {
-	if s.off {
-		err = cmd.Start()
-	} else {
-		err = startConfined(cmd, s.rules, s.abi)
+	if !s.off {
+		return nil, errNoConfinement
 	}
-	return func() (int, error) { return 0, cmd.Wait() }, err
+	return func() (int, error) { return 0, cmd.Wait() }, cmd.Start()
 }

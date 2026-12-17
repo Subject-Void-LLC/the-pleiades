@@ -32,7 +32,7 @@ to load the directory otherwise, because every program in it runs as your user. 
 confined with Linux's Landlock to the program's own directory, the system files it needs, your
 `known_hosts` file and a private temporary directory, so it cannot read your credential store or
 SSH keys. It cannot open a Unix socket either, and what it starts is stopped when its call ends;
-loading is refused where Landlock is unavailable.
+loading is refused where Landlock or seccomp is unavailable.
 
 ## Use it
 

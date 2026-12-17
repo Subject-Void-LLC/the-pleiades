@@ -5,7 +5,6 @@ package loader
 
 import (
 	"fmt"
-	"os/exec"
 	"runtime"
 )
 
@@ -20,11 +19,5 @@ func confinementAvailable() (int, error) {
 
 // protectProcess is never reached here, since Load refuses first.
 func protectProcess() error {
-	return errNoConfinement
-}
-
-// startConfined is never reached here, since Load refuses first. It
-// refuses rather than starting anything unconfined.
-func startConfined(_ *exec.Cmd, _ []confineRule, _ int) error {
 	return errNoConfinement
 }

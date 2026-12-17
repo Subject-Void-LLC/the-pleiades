@@ -10,6 +10,12 @@ import "errors"
 // whose messages say the program was stopped.
 var errMayStillRun = errors.New("a process the program started may still run")
 
+// notStarted is why a program never ran, though its supervisor did.
+type notStarted string
+
+// Error implements error.
+func (e notStarted) Error() string { return "it could not be started: " + string(e) }
+
 // programExit is how a program that did not end cleanly ended, in os/exec's
 // own words ("exit status 3", "signal: killed").
 type programExit string

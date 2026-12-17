@@ -4,9 +4,11 @@
 package loader
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/Subject-Void-LLC/the-pleiades/internal/testsupport"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/collection"
 )
 
@@ -419,12 +424,14 @@ func TestSupervisor_OutlivesItsParentOnlyToCleanUp(t *testing.T) {
 // can make, and none at all.
 func TestJudgeReport_NeverReadsTroubleAsSuccess(t *testing.T) {
 	for _, tc := range []struct{ name, report, want string }{
-		{"a clean end", `{"Left": 2}`, ""},
-		{"no report", "", "may still run"},
-		{"half a report", `{"Ended": "ex`, "may still run"},
-		{"never started", `{"StartError": "no such file"}`, "could not be started: no such file"},
-		{"a failure", `{"Ended": "exit status 3"}`, "exit status 3"},
-		{"more than could be stopped", `{"Remaining": true}`, "may still run"},
+		{"a clean end", `>{"Left": 2}`, ""},
+		{"stopped before it started anything", "", "ended before it started the program"},
+		{"stopped while the program ran", ">", "may still run"},
+		{"half a report", `>{"Ended": "ex`, "may still run"},
+		{"never got as far as starting", `{"StartError": "no such file"}`, "could not be started: no such file"},
+		{"never started", `>{"StartError": "no such file"}`, "could not be started: no such file"},
+		{"a failure", `>{"Ended": "exit status 3"}`, "exit status 3"},
+		{"more than could be stopped", `>{"Remaining": true}`, "may still run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := judgeReport([]byte(tc.report), nil)
@@ -454,5 +461,138 @@ func TestInspect_RunsOnlyTheBuildItWasHeldTo(t *testing.T) {
 	writeProgram(t, dir, "loadertest_shown_run", "#!/bin/sh\nexit 9\n")
 	if _, _, err := Inspect(t.Context(), dir, "loadertest_shown_run", opts); err == nil || !strings.Contains(err.Error(), "it was not run") {
 		t.Errorf("another build under the same name: %v, want it refused unrun", err)
+	}
+}
+
+// TestSupervisor_ACancelWhileItStartsIsOnlyACancel cancels a call at once, which
+// ends the supervisor before it has started the program: the error must be the
+// cancel's, and must not say that something may still run.
+func TestSupervisor_ACancelWhileItStartsIsOnlyACancel(t *testing.T) {
+	makeDumpable(t)
+	dir, record := programDir(t), t.TempDir()
+	opts := testOptions()
+	opts.testWritable = []string{record}
+	oneMethodProgram(t, dir, "loadertest.early.cancel", false, "touch '"+record+"/ran'\nexec sleep 300")
+	ctx, cancel := context.WithCancel(t.Context())
+	started := false
+	opts.beforeStart = func() { started = true; time.AfterFunc(time.Millisecond, cancel) }
+	d := loadOne(t, dir, "loadertest.early.cancel", opts)
+	_, err := d.Invoke(ctx, newRecordingContext(), newSSHDevice(), nil)
+	if !started || !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "may still run") {
+		t.Errorf("a call canceled as it started (%v) returned %v", started, err)
+	}
+}
+
+// TestProxy_WarnsOfWhatAFailedCallLeft covers the log line an operator is told
+// to look for, on a call that failed as on one that passed.
+func TestProxy_WarnsOfWhatAFailedCallLeft(t *testing.T) {
+	makeDumpable(t)
+	dir := programDir(t)
+	opts := testOptions()
+	var log bytes.Buffer
+	opts.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	oneMethodProgram(t, dir, "loadertest.leaves.fail", false, "setsid sleep 300 >/dev/null 2>&1 &\nexit 3")
+	d := loadOne(t, dir, "loadertest.leaves.fail", opts)
+	if _, err := d.Invoke(t.Context(), newRecordingContext(), newSSHDevice(), nil); err == nil || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("Invoke = %v, want the program's failure", err)
+	}
+	if !strings.Contains(log.String(), "left processes running") {
+		t.Errorf("the log does not say what was left:\n%s", log.String())
+	}
+}
+
+// TestSupervisor_CatchesAChainThatKeepsStarting leaves a chain in which each
+// process starts the next and stays. Killed a generation at a time, as each is
+// handed over, it outlasts the supervisor; killed at one stroke it cannot.
+func TestSupervisor_CatchesAChainThatKeepsStarting(t *testing.T) {
+	abi, err := probeLandlock()
+	testsupport.Require(t, "landlock-scoping", err == nil && abi >= 6,
+		fmt.Sprintf("Landlock ABI %d has no signal scoping, which Linux 6.12 added (ABI 6)", abi))
+	requireConfinement(t)
+	makeDumpable(t)
+	dir, record := programDir(t), t.TempDir()
+	opts := testOptions()
+	opts.testWritable = []string{record}
+	beat := filepath.Join(record, "beat")
+	// Bounded, and stopped by a file, so a supervisor that misses it does not
+	// leave it running on the machine that ran the test.
+	oneMethodProgram(t, dir, "loadertest.chain.run", false, `next() {
+  echo >> '`+beat+`'
+  if [ "$1" -lt 1500 ]; then next $(($1 + 1)) & wait; return; fi
+  while [ ! -e '`+record+`/stop' ]; do sleep 0.1; done
+}
+next 0 >/dev/null 2>&1 3>&- &
+while [ "$(wc -l < '`+beat+`')" -lt 50 ]; do :; done
+printf '{"changed":true}\n' >&3`)
+	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(record, "stop"), nil, 0o600) })
+	d := loadOne(t, dir, "loadertest.chain.run", opts)
+	if _, err := d.Invoke(t.Context(), newRecordingContext(), newSSHDevice(), nil); err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	before, err := os.Stat(beat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	after, err := os.Stat(beat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() != before.Size() {
+		t.Errorf("the chain went on after the call: %d beats, then %d", before.Size(), after.Size())
+	}
+}
+
+// TestSupervisor_PassesOnNoDescriptorItWasHanded leaves a socket open in this
+// process without the flag that closes it, as a service manager or a careless
+// wrapper does: a program handed it could use it, whatever the filter refuses.
+func TestSupervisor_PassesOnNoDescriptorItWasHanded(t *testing.T) {
+	makeDumpable(t)
+	conn, err := net.Dial("unix", listenUnix(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	f, err := conn.(*net.UnixConn).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	const leaked = 200 // far above any this process or the program opens
+	if err := unix.Dup3(int(f.Fd()), leaked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(leaked) })
+	d := loadOne(t, installExtprog(t), "loadertest.goprog.reach", testOptions())
+	if got := reachWith(t, d, map[string]any{"descriptor": leaked})["descriptor"]; got != syscall.EBADF.Error() {
+		t.Errorf("the leaked descriptor = %v in the program, want it closed", got)
+	}
+}
+
+// TestRevoke_IsNotHeldUpByTheProgram holds the approval lock as a running
+// program can, through a descriptor it may only read: its approval must still
+// be withdrawn, while a new one waits its turn and is refused.
+func TestRevoke_IsNotHeldUpByTheProgram(t *testing.T) {
+	dir := programDir(t)
+	a := Approval{Program: "held", Digest: fmt.Sprintf("sha256:%064x", 1), ApprovedBy: "test", ApprovedAt: "2026-12-17T00:00:00Z"}
+	if err := Approve(dir, a); err != nil {
+		t.Fatal(err)
+	}
+	wait := approvalLockWait
+	approvalLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { approvalLockWait = wait })
+	f, err := os.Open(filepath.Join(dir, approvalLockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Revoke(dir, "held", ""); err != nil || n != 1 {
+		t.Errorf("Revoke = %d, %v with the lock held, want it withdrawn", n, err)
+	}
+	if err := Approve(dir, a); !errors.Is(err, errApprovalsHeld) {
+		t.Errorf("Approve = %v with the lock held, want it refused", err)
 	}
 }

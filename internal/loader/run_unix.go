@@ -93,7 +93,9 @@ func runDescribe(ctx context.Context, path string, prog *os.File, o Options) (ex
 
 	wait, runErr := sb.start(cmd)
 	if runErr == nil {
-		_, runErr = wait()
+		var left int
+		left, runErr = wait()
+		warnLeft(o.Logger, path, external.CommandDescribe, left)
 	}
 	// No secret has been handed to anything yet, but the shared pattern
 	// rules (a PEM block, a token) still apply to whatever a program

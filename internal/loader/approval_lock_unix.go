@@ -18,8 +18,12 @@ import (
 // cannot be the lock, since each write replaces it.
 const approvalLockFile = ".pleiades-approvals.lock"
 
-// approvalLockWait is how long a writer waits for another one.
-const approvalLockWait = 10 * time.Second
+// approvalLockWait is how long a writer waits for another one, which holds the
+// lock for milliseconds. A variable so a test need not wait it out.
+var approvalLockWait = 10 * time.Second
+
+// errApprovalsHeld reports a lock still held after approvalLockWait.
+var errApprovalsHeld = errors.New("something has held it all that time")
 
 // lockApprovals makes this process root's only writer of the approval list
 // until unlock is called. Approve and Revoke each read the list and then
@@ -37,9 +41,13 @@ func lockApprovals(root string) (unlock func(), err error) {
 		if err == nil {
 			return func() { _ = f.Close() }, nil // closing releases the lock
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) || time.Now().After(deadline) {
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
 			_ = f.Close()
-			return nil, fmt.Errorf("locking the approval list through %s, which another approval may hold: %w", path, err)
+			return nil, fmt.Errorf("locking the approval list through %s: %w", path, err)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, fmt.Errorf("locking the approval list through %s for %s: %w", path, approvalLockWait, errApprovalsHeld)
 		}
 	}
 }
