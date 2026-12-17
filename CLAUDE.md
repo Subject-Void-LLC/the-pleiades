@@ -405,6 +405,7 @@ make ci              # the whole strict gate: build vet fmt test-full test-repea
 make test-full       # the one test pass (Phase 118): -race, -tags integration, -cover, -count=1, strict; records coverage in .coverage/
 make ci-fast         # every container-free package, tolerant, then test-repeat: the fast loop, needs no Docker (a CI job)
 make ci-containers SHARD=k/n  # one shard of the container packages (a CI job)
+make cover-changed   # before a commit: the changed container-free packages' tests, their coverage floors, and the added lines no test of theirs runs (about a minute)
 make pr-check        # before every push to a pull request: what its required jobs run, for the packages the branch changes
 make mac-check       # the branch's container-free packages on a real Mac (PLEIADES_MAC in tests/mac/.env), through pleiades; pr-check runs it when a Mac is named
 make bsd-check       # the same on a FreeBSD machine a project manages (tests/bsd/.env), and make win-check on a Windows one (tests/win/.env, no -race); a VM one is started and shut down again around the run, its variable data on a second disk (PLEIADES_BSD_DATA, PLEIADES_WINRM_DATA), and pr-check runs them one at a time beside the Linux passes
@@ -584,8 +585,9 @@ absolutely and a machine can settle: an em dash in any added line, a staged Go f
 rewrite, a Go file the commit adds with no docstring, an ent schema edit with no regenerated code
 beside it or a new entity missing either dialect's migration, a subject that is not a conventional
 commit, and a trailer crediting a model as an author. Rules that file states softly (the 300-line
-cap) and judgements a static check cannot settle (an error message opening with a capital) print
-as warnings and do not block. It deliberately does not build, vet, test or scan, and it cannot tell
+cap), judgements a static check cannot settle (an error message opening with a capital) and a
+package with a coverage floor that gains code with no test staged beside it print as warnings and
+do not block. It deliberately does not build, vet, test or scan, and it cannot tell
 whether a doc comment is true or a test is representative under RULE 0, so a green run is not
 evidence of having followed that file. `git commit --no-verify` skips it.
 

@@ -1,4 +1,4 @@
-.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
+.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet cover-changed mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
 
 # Every go command a recipe runs, and every one the programs it starts run
 # (tools/testgate, the scanners' builds), uses the release go.mod's
@@ -738,6 +738,34 @@ ci-containers:
 	go run ./tools/testgate -full -p $(DOCKER_TEST_PARALLELISM) -shard $(SHARD) \
 		-coverage-out $(COVERAGE_DIR)/containers-$(subst /,-of-,$(SHARD)).json $$docker
 
+# cover-changed checks coverage before a commit, where pr-check checks it
+# after one: it tests only the container-free packages holding a changed
+# file (prscope -direct, the working tree against PR_BASE, uncommitted work
+# included), with the gate's own flags through testgate, holds them to
+# their floors (coverage-check -measured -scoped), and names the lines the
+# change adds that no test in their own package runs (tools/covdiff, a second
+# run without the race detector). Importers are left out, since their tests
+# cannot move a changed package's own number. A changed container package is
+# named as not measured here: CI's coverage job checks its floor. It writes
+# $(COVERAGE_DIR)/changed.json, apart from pr-check's records.
+COVER_CHANGED_PARALLELISM ?= 2
+cover-changed:
+	@$(SPLIT_PACKAGES); \
+	scope="$$(go run ./tools/prscope -direct -base $(PR_BASE))" || exit 1; \
+	mine_fast=""; mine_docker=""; \
+	for pkg in $$scope; do \
+		if printf '%s\n' $$docker | grep -qxF -- "$$pkg"; then mine_docker="$$mine_docker $$pkg"; \
+		elif printf '%s\n' $$fast | grep -qxF -- "$$pkg"; then mine_fast="$$mine_fast $$pkg"; fi; \
+	done; \
+	for pkg in $$mine_docker; do echo "cover-changed: $$pkg starts containers, so its floor is not checked here; CI's coverage job checks it"; done; \
+	if [ -z "$$mine_fast" ]; then echo "cover-changed: no container-free package changed against $(PR_BASE)"; exit 0; fi; \
+	echo "cover-changed: $$(echo $$mine_fast | wc -w) container-free package(s) against $(PR_BASE)"; \
+	status=0; mkdir -p $(COVERAGE_DIR); \
+	go run ./tools/testgate -full -coverage-out $(COVERAGE_DIR)/changed.json $$mine_fast || status=1; \
+	go run ./tools/coverage-check -measured -scoped $(COVERAGE_DIR)/changed.json || status=1; \
+	go run ./tools/covdiff -base $(PR_BASE) -p $(COVER_CHANGED_PARALLELISM) $$mine_fast || status=1; \
+	exit $$status
+
 # pr-check is what a pull request's required jobs run, run here before a
 # push, for the packages the branch changes: ci-remote's static checks but
 # govulncheck (CI_REMOTE_STATIC says why); vet for macOS and Windows, which
@@ -1042,7 +1070,7 @@ pr-check: $(CI_REMOTE_STATIC) pr-check-vet
 		$$report step -dir $$rec -name coverage-fast -exit $$cov $(PR_STAMP) || status=1; \
 		[ $$cov -eq 0 ] || status=1; \
 		if [ $$cov -ne 0 ] && [ $$ran_fast = yes ]; then \
-			echo "pr-check: the container-free packages miss a coverage floor (or their fast pass left one unmeasured), so nothing else runs: fix that first"; \
+			echo "pr-check: the container-free packages miss a coverage floor (or their fast pass left one unmeasured), so nothing else runs: fix that first (make cover-changed checks this before a commit and names the lines)"; \
 			for leg in $$legs; do kill -TERM $${leg#*:} 2>/dev/null; done; for leg in $$legs; do wait $${leg#*:} 2>/dev/null; done; \
 			trap - INT TERM EXIT; $$report merge -dir $$rec -commit "$(GATE_START_COMMIT)" -exit 1 || true; \
 			go run ./tools/failures record-prcheck -report $$rec/report.json || true; \
