@@ -1,6 +1,7 @@
 //go:build linux
 
-// Package loader: confinement on Linux, through Landlock.
+// Package loader: confinement on Linux, through Landlock and, for what it does
+// not decide, seccomp (seccomp_linux.go).
 package loader
 
 import (
@@ -55,6 +56,11 @@ func confinementAvailable() (int, error) {
 		}
 		return 0, fmt.Errorf("this kernel does not offer Landlock (%s), which confines each program to what it was handed; "+
 			"external Collections are refused rather than run unconfined (Landlock needs Linux 5.13 or later, enabled in the kernel's lsm= list)", reason)
+	}
+	if err := probeSeccomp(); err != nil {
+		return 0, fmt.Errorf("this system cannot filter a program's system calls (%w), without which it could reach a container engine "+
+			"or another local service through its socket; external Collections are refused rather than run that way "+
+			"(the filter needs Linux 4.14 or later with seccomp, on amd64 or arm64)", err)
 	}
 	return abi, nil
 }
@@ -191,6 +197,9 @@ func restrictThreadAndStart(cmd *exec.Cmd, rules []confineRule, abi int) error {
 	}
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(ruleset), 0, 0); errno != 0 {
 		return fmt.Errorf("failed to apply the program's Landlock ruleset: %w", errno)
+	}
+	if err := restrictCalls(abi); err != nil {
+		return err
 	}
 	return cmd.Start()
 }

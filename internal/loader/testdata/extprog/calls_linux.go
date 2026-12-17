@@ -1,0 +1,51 @@
+// The system calls a confined program tries directly, for what the standard
+// library offers no way to ask.
+package main
+
+import (
+	"syscall"
+	"unsafe"
+
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/sdk"
+)
+
+// tryCalls attempts each way round the system call filter and reports what the
+// kernel said: a datagram pair aimed at the Unix socket in "datagram", an
+// io_uring, a pair of streams, which is allowed, and each way to empty the file
+// in "empty" without opening it for writing.
+func tryCalls(rc sdk.RunbookContext, params map[string]any) error {
+	report := map[string]error{}
+	if path, _ := params["datagram"].(string); path != "" {
+		for name, kind := range map[string]int{"dgram": syscall.SOCK_DGRAM, "raw": syscall.SOCK_RAW} {
+			pair, err := syscall.Socketpair(syscall.AF_UNIX, kind|syscall.SOCK_CLOEXEC, 0)
+			if err == nil {
+				err = syscall.Connect(pair[0], &syscall.SockaddrUnix{Name: path})
+			}
+			report["pair_"+name] = err
+		}
+		_, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+		report["pair_stream"] = err
+		var ring [120]byte
+		const ioURingSetup = 425
+		if _, _, errno := syscall.Syscall(ioURingSetup, 1, uintptr(unsafe.Pointer(&ring)), 0); errno != 0 {
+			report["io_uring"] = errno
+		} else {
+			report["io_uring"] = nil
+		}
+	}
+	if path, _ := params["empty"].(string); path != "" {
+		for name, mode := range map[string]int{"read": syscall.O_RDONLY, "mode3": syscall.O_ACCMODE} {
+			fd, err := syscall.Open(path, mode|syscall.O_TRUNC|syscall.O_CLOEXEC, 0)
+			if err == nil {
+				_ = syscall.Close(fd)
+			}
+			report["empty_"+name] = err
+		}
+	}
+	for name, err := range report {
+		if err := rc.SetStat(name, outcome(err)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

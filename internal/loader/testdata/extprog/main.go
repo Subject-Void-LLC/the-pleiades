@@ -19,7 +19,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"syscall"
 
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/collection"
@@ -125,6 +127,12 @@ func reach(_ context.Context, rc sdk.RunbookContext, _ inventory.InventoryItem, 
 			return collection.Result{}, err
 		}
 	}
+	if err := reachFurther(rc, params); err != nil {
+		return collection.Result{}, err
+	}
+	if err := tryCalls(rc, params); err != nil {
+		return collection.Result{}, err
+	}
 	if err := rc.SetStat("signal_parent", outcome(syscall.Kill(os.Getppid(), 0))); err != nil {
 		return collection.Result{}, err
 	}
@@ -133,6 +141,41 @@ func reach(_ context.Context, rc sdk.RunbookContext, _ inventory.InventoryItem, 
 		_ = f.Close()
 	}
 	return collection.Result{}, rc.SetStat("write_tmpdir", outcome(err))
+}
+
+// reachFurther tries what opening a file does not cover: connecting to each
+// Unix socket in the "sockets" param, emptying each file in "truncate"
+// without opening it, and, when "leave_behind" is true, starting a sleeping
+// process in a session of its own and returning without it. It reports that
+// process's ID, so a test can see whether it outlived the call.
+func reachFurther(rc sdk.RunbookContext, params map[string]any) error {
+	sockets, _ := params["sockets"].([]any)
+	for _, p := range sockets {
+		path, _ := p.(string)
+		conn, err := net.Dial("unix", path)
+		if err == nil {
+			_ = conn.Close()
+		}
+		if err := rc.SetStat("connect:"+path, outcome(err)); err != nil {
+			return err
+		}
+	}
+	truncate, _ := params["truncate"].([]any)
+	for _, p := range truncate {
+		path, _ := p.(string)
+		if err := rc.SetStat("truncate:"+path, outcome(syscall.Truncate(path, 0))); err != nil {
+			return err
+		}
+	}
+	if leave, _ := params["leave_behind"].(bool); leave {
+		cmd := exec.Command("/bin/sleep", "30")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		return rc.SetStat("left_behind", cmd.Process.Pid)
+	}
+	return nil
 }
 
 // outcome is "ok" for a nil error and the error's text otherwise.

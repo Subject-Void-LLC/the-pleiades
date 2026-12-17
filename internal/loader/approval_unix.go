@@ -128,6 +128,11 @@ func Approve(dir string, a Approval) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockApprovals(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	approvals, err := readApprovals(root)
 	if err != nil {
 		return err
@@ -146,6 +151,11 @@ func Revoke(dir, program, digest string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	unlock, err := lockApprovals(root)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	approvals, err := readApprovals(root)
 	if err != nil {
 		return 0, err
