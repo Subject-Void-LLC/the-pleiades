@@ -22,6 +22,9 @@
 //     author (message.go).
 //   - A record archive (*_ARCHIVE.md) is never left shorter (archive.go).
 //
+// It also warns, and never refuses, when a package held to a coverage floor
+// gains code and the commit stages no test beside it (coverage.go).
+//
 // Some rules AGENTS.md states softly, or that no static check can settle,
 // warn instead: the ~300-line cap on logic files, error messages that open
 // with a capital or close with punctuation, and a generated tree that
@@ -108,6 +111,7 @@ func checkStaged() ([]Finding, error) {
 	// about the commit as a whole, and a reader should see that before a
 	// list of per-line findings.
 	findings = append(findings, checkGenerated(entries)...)
+	findings = append(findings, checkCoverageTests(entries, addedLines)...)
 
 	for _, entry := range entries {
 		if isBinary(entry.Content) {

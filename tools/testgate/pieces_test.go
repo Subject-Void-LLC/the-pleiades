@@ -314,3 +314,23 @@ func TestShardsFor_AsksForNoShardItCannotFill(t *testing.T) {
 		t.Error("zero shards: accepted")
 	}
 }
+
+// TestProfiled adds -coverprofile to the run's own arguments only, leaves the
+// arguments it was given (which a failure re-run alone takes) as they were,
+// and refuses a package the run owns only part of.
+func TestProfiled(t *testing.T) {
+	args := []string{"-race", "-cover"}
+	got, err := profiled(args, []piece{{pkg: "a"}}, "p.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, " ") != "-race -cover -coverprofile=p.out" || strings.Join(args, " ") != "-race -cover" {
+		t.Errorf("profiled = %v, args now %v", got, args)
+	}
+	if got, err := profiled(args, nil, ""); err != nil || strings.Join(got, " ") != "-race -cover" {
+		t.Errorf("no profile: %v, %v", got, err)
+	}
+	if _, err := profiled(args, []piece{{pkg: "e2e", skip: []string{"TestX"}}}, "p.out"); err == nil {
+		t.Error("a divided package was accepted")
+	}
+}

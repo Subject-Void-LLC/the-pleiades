@@ -86,6 +86,7 @@ func main() {
 	flag.IntVar(&o.budgetMB, "budget-mb", 0, "the memory, in MB, one package's tests are charged for when -p is lowered to what the machine fits; 0 keeps the policy's own. The container pass sets it low: its test processes are light and its containers belong to the engine. The sampler still stops a run the machine cannot hold")
 	flag.StringVar(&o.shard, "shard", "", "k/n: test only this shard of the named packages")
 	flag.StringVar(&o.coverageOut, "coverage-out", "", "write each package's coverage to this JSON file (needs -full)")
+	flag.StringVar(&o.coverProfile, "coverprofile", "", "have the run's go test write its statement profile here, for tools/covdiff (needs -full, whole packages only)")
 	flag.StringVar(&o.reportOut, "report-out", "", "write the run's record (verdict, failures with their output, skips, coverage) to this JSON file, whatever the outcome")
 	flag.StringVar(&o.commit, "commit", "", "stamp the record with the full commit hash pr-check began at (needs -clean)")
 	flag.StringVar(&o.clean, "clean", "", "yes or no: stamp the record with whether the working tree was clean as pr-check began (needs -commit)")
@@ -245,7 +246,11 @@ func run(o options) (err error) {
 	// Every raw JSON line is echoed to this process's own stdout as it is
 	// read, so a slow package's progress is visible live rather than
 	// silent until the whole run finishes.
-	events, waitErr, err := runPieces(args, pieces, g)
+	runArgs, err := profiled(args, pieces, o.coverProfile)
+	if err != nil {
+		return err
+	}
+	events, waitErr, err := runPieces(runArgs, pieces, g)
 	if err != nil {
 		return err
 	}

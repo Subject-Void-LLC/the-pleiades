@@ -171,3 +171,43 @@ func TestChangedPackages_AddsEachDirectImporter(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, stderr.String())
 	}
 }
+
+// TestDirect_NamesOnlyThePackagesHoldingAChange: c imports a, so a change to a
+// runs c too in the full scope, and -direct prints a alone, the one package
+// whose own coverage the change can move.
+func TestDirect_NamesOnlyThePackagesHoldingAChange(t *testing.T) {
+	dir := scratchModule(t)
+	write(t, dir, "c/c.go", "// Package c imports a.\npackage c\n\nimport _ \"example.com/scope/a\"\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "-c", "user.name=scope", "-c", "user.email=scope@example.com", "commit", "-q", "-m", "c imports a")
+	git(t, dir, "branch", "-f", "main", "HEAD")
+	write(t, dir, "a/a.go", "// Package a is a fixture, changed.\npackage a\n")
+
+	full, _, _, err := changedPackages(dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"example.com/scope/a", "example.com/scope/c"}; strings.Join(full, " ") != strings.Join(want, " ") {
+		t.Fatalf("full scope %v, want %v, so this proves nothing about -direct", full, want)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := realMain(dir, []string{"-base", "main", "-direct"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if got := strings.TrimSpace(stdout.String()); got != "example.com/scope/a" {
+		t.Errorf("-direct printed %q, want example.com/scope/a alone", got)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("-direct said %q on standard error, want nothing", stderr.String())
+	}
+}
+
+// TestDirect_RefusesABaseItCannotFind: a base that is not a ref is an error,
+// exit 1, never an empty list that reads as nothing changed.
+func TestDirect_RefusesABaseItCannotFind(t *testing.T) {
+	dir := scratchModule(t)
+	var stdout, stderr bytes.Buffer
+	if code := realMain(dir, []string{"-base", "no-such-ref", "-direct"}, &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1; stdout %q", code, stdout.String())
+	}
+}
