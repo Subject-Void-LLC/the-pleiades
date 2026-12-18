@@ -77,7 +77,7 @@ func TestWorkflows_RequiredNeedsEveryJobAMergeDependsOn(t *testing.T) {
 		t.Fatal("ci.yml has no job named required")
 	}
 	job, _, _ = strings.Cut(job, "\n    steps:")
-	if !strings.Contains(job, "needs: [ci, fast, containers, coverage]") || !strings.Contains(job, "if: always() &&") {
+	if !strings.Contains(job, "needs: [ci, fast, containers, coverage, repeats]") || !strings.Contains(job, "if: always() &&") {
 		t.Errorf("the required job does not wait for every job, or is skipped when one fails:\n%s", job)
 	}
 	// A run that skips the job must not leave a check of that name behind.

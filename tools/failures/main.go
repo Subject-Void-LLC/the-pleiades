@@ -13,6 +13,7 @@
 //	go run ./tools/failures watch-pr -pr N [-every 2m]
 //	go run ./tools/failures report [-json] [-since DATE] [-source S] [-test REGEX]
 //	go run ./tools/failures annotate -test PKG.Test [-commit SHA] -pattern N [-note TEXT]
+//	go run ./tools/failures repeats -this DIR [-limit 3] [-window 20]
 //
 // Each takes -dir, the ledgers' directory, which defaults to one that git
 // ignores: make pr-check records every run there, and a tracked file would
@@ -24,7 +25,9 @@
 // that failed only in Actions in a package pr-check did not test at that
 // commit. watch-pr follows a pull request's checks until none is pending,
 // then records its run and prints the report's Actions-only and recurring
-// sections; it exits 1 when a check failed.
+// sections; it exits 1 when a check failed. repeats is CI's own: it fails a
+// test this run tolerated as contention when main's recent runs tolerated it
+// too (repeats.go).
 package main
 
 import (
@@ -55,7 +58,7 @@ func main() {
 // it.
 func run(args []string, stdout, stderr io.Writer, gh github) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "failures: name a command: record-prcheck, record-actions, watch-pr, report or annotate")
+		fmt.Fprintln(stderr, "failures: name a command: record-prcheck, record-actions, watch-pr, report, annotate or repeats")
 		return 2
 	}
 	var err error
@@ -70,8 +73,10 @@ func run(args []string, stdout, stderr io.Writer, gh github) int {
 		err = runReport(args[1:], stdout, stderr)
 	case "annotate":
 		err = runAnnotate(args[1:], stdout, stderr)
+	case "repeats":
+		err = runRepeats(args[1:], stdout, stderr, gh)
 	default:
-		err = usageError{fmt.Sprintf("unknown command %q: record-prcheck, record-actions, watch-pr, report or annotate", args[0])}
+		err = usageError{fmt.Sprintf("unknown command %q: record-prcheck, record-actions, watch-pr, report, annotate or repeats", args[0])}
 	}
 	var usage usageError
 	switch {
