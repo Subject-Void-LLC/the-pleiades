@@ -36,7 +36,7 @@ TERMINAL = frozenset({PASS, FAIL, NOT_RUN, ENDED, SKIPPED, STOPPED})
 # The prerequisites of pr-check, in the order make runs them. tools and
 # templ-gen are prerequisites of prerequisites; --trace names them too.
 STATIC_TARGETS = [
-    "build", "devtools", "vet", "fmt", "tidy-check", "tools", "gosec", "docs-lint",
+    "build", "devtools", "vet", "fmt", "tidy-check", "tools", "gosec", "gosec-platforms", "docs-lint",
     "docs-gen-check", "schema-compat", "helm-lint", "templ-gen", "templ-gen-check", "workflow-lint", "monitor-test",
     "pr-check-vet",
 ]

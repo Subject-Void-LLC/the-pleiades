@@ -11,7 +11,7 @@ import "io/fs"
 //
 // Every caller already handles ok == false by skipping, so the owner and
 // group assertions simply do not run on this GOOS. That is honest rather
-// than convenient: CI's windows-latest leg is build-and-vet only, so what
+// than convenient: CI's Windows leg is build-and-vet only, so what
 // this file buys is a test package that type-checks there, not coverage
 // it cannot have.
 func posixOwnerIDs(_ fs.FileInfo) (uid, gid int, ok bool) {

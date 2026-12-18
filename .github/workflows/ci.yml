@@ -39,6 +39,9 @@ run-name: ${{ inputs.nonce && format('branch-containers {0}', inputs.nonce) || g
 #               one check a merge rule needs to name
 #   alert       opens an issue when a job of the scheduled run or main's own
 #               fails, times out or is canceled, and closes it when one passes
+#   newest-runners  build, vet and the monitor tests on the -latest images,
+#               on the schedule; fails when -latest is newer than the pins
+#   alert-runners   newest-runners' own issue, opened and closed the same way
 #
 # Every test job runs tools/testgate, which holds the runner to the one
 # memory and disk policy every other machine runs under
@@ -106,9 +109,11 @@ jobs:
         include:
           - os: ubuntu-24.04
             required: true
-          - os: macos-latest
+          # Named images, not macos-latest or windows-latest, which move to a
+          # new release on GitHub's schedule; newest-runners runs on those.
+          - os: macos-26
             required: true
-          - os: windows-latest
+          - os: windows-2025
             required: false
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ !matrix.required }}
@@ -235,7 +240,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: macos-latest
+    runs-on: macos-26
     continue-on-error: true
     timeout-minutes: 60
     env:
@@ -563,6 +568,79 @@ jobs:
       # file is not in the Linux build the line above reads.
       - name: make govulncheck-platforms
         run: make govulncheck-platforms
+
+  newest-runners:
+    # Build, vet and the monitor tests only, on the images GitHub's -latest
+    # labels name today. Every other job runs on a named image (macos-26,
+    # windows-2025, ubuntu-24.04), so a new release cannot turn a pull
+    # request red unannounced; this job meets a new macOS or Windows image
+    # first, on the schedule, and fails when -latest names a newer one than
+    # the pins, so the move is made on purpose. Its failures open an issue of
+    # their own (alert-runners), apart from nightly's and vulns'. Linux is
+    # built here but not compared: ubuntu-24.04 is pinned for its AppArmor
+    # setting, not for want of a check.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.packages == '')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            pinned: ""
+          - os: macos-latest
+            pinned: macos26
+          - os: windows-latest
+            # ImageOS, not the label: windows-2025 already runs the
+            # Visual Studio 2026 build of Server 2025 (win25-vs2026).
+            pinned: win25-vs2026
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      - name: build + vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: monitor-test
+        if: runner.os != 'Windows'
+        run: make monitor-test
+      - name: monitor-test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python -B tools/monitor/runtests.py
+      # Last, so the checks above report whatever this says.
+      - name: The pinned image is still the newest
+        shell: bash
+        env:
+          PINNED: ${{ matrix.pinned }}
+        run: |
+          echo "$ImageOS $ImageVersion" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PINNED" ] && [ "$ImageOS" != "$PINNED" ]; then
+            echo "::error::${{ matrix.os }} is now $ImageOS, and ci.yml pins $PINNED: move the pinned jobs to it once this job passes"
+            exit 1
+          fi
+
+  alert-runners:
+    # newest-runners' own issue: a new image can stay unsupported for days,
+    # and its failures in the scheduled run's issue would bury a nightly or
+    # vulns failure in comments on an issue already written off.
+    if: always() && github.event_name == 'schedule'
+    needs: [newest-runners]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+          TITLE: A newer runner image fails CI, or the pinned one is no longer the newest
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/ci-alert.sh
 
   alert:
     # Says so when a run nobody is watching fails: the schedule's, and main's

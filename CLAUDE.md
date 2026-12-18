@@ -401,7 +401,7 @@ When touching any of the above, do not describe it as more finished than it is -
 
 ```bash
 make doctor          # what this machine can and cannot verify, and the command that fixes each gap; start here
-make ci              # the whole strict gate: build vet fmt test-full test-repeat gosec govulncheck coverage-measured docs-lint docs-gen-check helm-lint templ-gen-check workflow-lint
+make ci              # the whole strict gate: build vet fmt test-full test-repeat gosec gosec-platforms govulncheck coverage-measured docs-lint docs-gen-check helm-lint templ-gen-check workflow-lint
 make test-full       # the one test pass (Phase 118): -race, -tags integration, -cover, -count=1, strict; records coverage in .coverage/
 make ci-fast         # every container-free package, tolerant, then test-repeat: the fast loop, needs no Docker (a CI job)
 make ci-containers SHARD=k/n  # one shard of the container packages (a CI job)
@@ -451,7 +451,11 @@ and a failed e2e test's full, masked Controller and Runner logs are uploaded as
 coverage-measured` over the numbers those jobs uploaded, which runs and fails rather than
 being skipped when one of them failed, since GitHub counts a skipped required check as
 passed), `nightly` (`make test-full`, strict, no tolerance), `vulns`
-(`make govulncheck` on the schedule, since an advisory lands without any code changing), `required`
+(`make govulncheck` on the schedule, since an advisory lands without any code changing), `newest-runners`
+(on the schedule, build, vet and the monitor tests only, on the images `ubuntu-latest`, `macos-latest` and
+`windows-latest` name today, while every other job runs on a named image such as `macos-26`; it fails when
+`macos-latest` or `windows-latest` is newer than the pins, and its failures open their own issue through
+`alert-runners`, so the pins move on purpose rather than when GitHub moves a label), `required`
 (passes only when `ci`, `fast`, `containers` and `coverage` did: the one check a merge rule needs to name;
 a run that skips it names it something else, since GitHub takes a skipped check as passed), `alert`
 (`.github/scripts/ci-alert.sh`: an issue opened when the scheduled run or `main`'s own fails, and closed
@@ -526,8 +530,8 @@ its `needs` list. The
 repository is public, so hosted runners cost nothing, and a pull request's checks finish in
 about half an hour where `make push-gate` takes about an hour and a half here and has run this
 machine out of memory. `make push-gate` and `make ci` stay for a developer who wants them
-and for the refs below that still need a receipt. The schedule-only jobs (`nightly` and
-`vulns`) never run on a pull request; dispatch the workflow on its branch when a change
+and for the refs below that still need a receipt. The schedule-only jobs (`nightly`,
+`vulns` and `newest-runners`) never run on a pull request; dispatch the workflow on its branch when a change
 touches them.
 
 **Before every push to a pull request, run `make pr-check`; before opening one, `make branch-containers`.**

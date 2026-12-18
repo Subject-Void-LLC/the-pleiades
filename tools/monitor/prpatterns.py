@@ -24,6 +24,7 @@ COMMANDS: Dict[str, str] = {
     "go vet ./...": "vet",
     "go mod tidy -diff": "tidy-check",
     "go run ./tools/gosec-check": "gosec",
+    "gosec-platforms: building the checker for this machine": "gosec-platforms",
     "go run ./tools/docs-lint": "docs-lint",
     "go run ./tools/gendocs": "docs-gen-check",
     "go run ./tools/schemacompat": "schema-compat",
