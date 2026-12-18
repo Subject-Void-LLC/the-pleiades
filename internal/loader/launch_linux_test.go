@@ -79,6 +79,10 @@ func TestRestrictThread_HoldsTheThreadAndNoOther(t *testing.T) {
 // one whose program is not there.
 func TestLaunch_SaysWhyItCouldNot(t *testing.T) {
 	requireConfinement(t)
+	// launch runs here in the test binary, which must keep its own OOM score
+	// and core limits (TestLaunch_TheProgramCannotDumpAndGoesFirst covers them).
+	prepareProgram = func() error { return nil }
+	t.Cleanup(func() { prepareProgram = keepFromCoreAndFirstToGo })
 	for arg, want := range map[string]string{
 		"{": "unexpected end",
 		`{"Path":"/nonexistent","Name":"n","Command":"c","ABI":1}`: "failed to execute it",

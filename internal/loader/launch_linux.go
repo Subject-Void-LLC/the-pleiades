@@ -55,12 +55,83 @@ func launch(arg string) error {
 	if err := closeOnExecFrom(launchErrorFD); err != nil {
 		return err
 	}
+	if err := prepareProgram(); err != nil {
+		return err
+	}
 	if err := restrictThread(spec.confineRules(), spec.ABI); err != nil {
 		return err
 	}
 	// #nosec G204 -- the path and words the loader built from a program it
 	// vetted (newCommand), handed over by the process that started this one.
 	return fmt.Errorf("failed to execute it: %w", syscall.Exec(spec.Path, []string{spec.Name, spec.Command}, os.Environ()))
+}
+
+// keepFromCoreAndFirstToGo prepares this process, which is about to become the
+// program, for two ways it can end badly.
+//
+// When memory runs out the kernel ends the process it scores highest. Left
+// alone that can be the supervisor, which then cannot sweep what the program
+// started. A score of 1000 makes the program, or what it starts, the kernel's
+// first choice on this machine; a container or a systemd unit may still stop
+// as a whole when its own limit is reached.
+//
+// And a crash can dump the program's memory, which can hold a device's
+// credential. Executing the program makes it dumpable again whatever this
+// process was. So the dump filter is cleared, which execve keeps and which
+// leaves no memory in any dump, and RLIMIT_CORE is set to 1, soft and hard:
+// below the size of any core file, and the one value at which the kernel does
+// not run a crash handler a core_pattern pipes to, which would otherwise still
+// receive the threads' registers. A kernel built without core dumps has no
+// filter to clear, and that is not an error.
+//
+// Each is set before the thread is confined, while /proc is still open to it,
+// so a confined program cannot write them back; only a program running with
+// CAP_SYS_RESOURCE could raise the limit again, and the filter would still hold.
+// A failure stops the call rather than run a program that could dump.
+func keepFromCoreAndFirstToGo() error {
+	if err := writeProcSelf("oom_score_adj", "1000"); err != nil {
+		return fmt.Errorf("failed to make the program the first to end when memory runs out: %w%s", err, procHint(err))
+	}
+	if err := writeProcSelf("coredump_filter", "0"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to keep the program's memory out of a core dump: %w%s", err, procHint(err))
+	}
+	if err := setCoreLimit(&unix.Rlimit{Cur: 1, Max: 1}); err != nil {
+		return fmt.Errorf("failed to limit the program's core dumps: %w", err)
+	}
+	return nil
+}
+
+// prepareProgram is keepFromCoreAndFirstToGo, a variable so a test that runs
+// launch inside the test binary keeps the test process as it was.
+var prepareProgram = keepFromCoreAndFirstToGo
+
+// procSelf is where a process's own /proc entries are, a variable so a test
+// points it at files of its own.
+var procSelf = "/proc/self/"
+
+// setCoreLimit sets this process's core size limit, a variable so a test
+// leaves its own alone.
+var setCoreLimit = func(l *unix.Rlimit) error { return unix.Setrlimit(unix.RLIMIT_CORE, l) }
+
+// procHint names the likely causes of a /proc entry this process cannot write.
+func procHint(err error) string {
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EROFS) {
+		return " (this process's /proc entries are not writable: the pleiades executable must be readable by the user running it, and /proc mounted read-write)"
+	}
+	return ""
+}
+
+// writeProcSelf writes value to name under procSelf.
+func writeProcSelf(name, value string) error {
+	f, err := os.OpenFile(procSelf+name, os.O_WRONLY, 0) // #nosec G304 -- one of two fixed /proc/self entry names
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(value)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // closeOnExecFrom marks every descriptor from first on to close when this

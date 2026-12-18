@@ -1176,8 +1176,22 @@ directory, and checked every time:
   program is first asked to end and given its few seconds to clean up. On a kernel before
   Landlock ABI 6 (Linux 6.12) a hostile program can kill its supervisor, or start
   processes faster than the 5 seconds allowed can clear them; the task then fails, saying
-  a process may still run. On any kernel a program that exhausts the machine's memory may
-  end its supervisor the same way.
+  a process may still run. When the machine runs out of memory, the program and what it
+  started are the kernel's first choice to end, ahead of its supervisor and The Pleiades.
+  That has a cost: a small program can be ended for memory something else used. Inside a
+  container or a systemd unit, reaching the unit's own limit may still stop the unit as a
+  whole.
+- **No memory in a crash dump.** A program can hold a device's credential in memory, so
+  it is started with an empty core dump filter, which leaves no memory in any dump, and a
+  core size limit of 1, at which no core file is written and the kernel does not run a
+  crash handler the system pipes dumps to. A handler reached through the socket form of
+  `core_pattern` (Linux 6.16 and later) still receives the threads' registers, though no
+  memory. A confined program cannot change either setting; if The Pleiades runs as root,
+  a program could raise the limit again, and the filter would still hold.
+- **Refused when it cannot be set.** If the launcher cannot write its own `/proc` entries
+  (the `pleiades` executable is not readable by the user running it, or `/proc` is
+  mounted read-only), every call fails saying so rather than run a program that could
+  dump.
 - **Checks stay off locked devices.** A method's `Check` from an external program is
   never run against a simulate-locked device (a device nobody has approved for changes
   yet, which is where a read-only sync source puts every device it adds). The task is reported as not checked there, because
