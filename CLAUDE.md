@@ -455,8 +455,12 @@ passed), `nightly` (`make test-full`, strict, no tolerance), `vulns`
 (on the schedule, build, vet and the monitor tests only, on the images `ubuntu-latest`, `macos-latest` and
 `windows-latest` name today, while every other job runs on a named image such as `macos-26`; it fails when
 `macos-latest` or `windows-latest` is newer than the pins, and its failures open their own issue through
-`alert-runners`, so the pins move on purpose rather than when GitHub moves a label), `required`
-(passes only when `ci`, `fast`, `containers` and `coverage` did: the one check a merge rule needs to name;
+`alert-runners`, so the pins move on purpose rather than when GitHub moves a label), `repeats`
+(`make ci-repeats`: `fast` and `containers` keep their tolerant pass's testgate record as a `testgate-record-*`
+artifact for 30 days, and `tools/failures repeats` fails a test this run tolerated as contention when two of the last
+30 CI runs, `main`'s or a pull request's, tolerated it too, since a real concurrency bug passes alone exactly as
+contention does; a run that kept no record is named and not counted, and an unreadable history fails), `required`
+(passes only when `ci`, `fast`, `containers`, `coverage` and `repeats` did: the one check a merge rule needs to name;
 a run that skips it names it something else, since GitHub takes a skipped check as passed), `alert`
 (`.github/scripts/ci-alert.sh`: an issue opened when the scheduled run or `main`'s own fails, and closed
 when one passes), and
@@ -524,8 +528,8 @@ around the whole `make` here.
 only by merging a pull request, and that pull request's checks are the gate: the repository's
 ruleset ("Main Branch Guardrails") requires a pull request and requires the one check `required`
 to pass (since 2026-12-17), reported by GitHub Actions itself, and it refuses deleting or
-force-pushing `main`. That job passes only when `ci`, `fast`, `containers` (every shard) and
-`coverage` did, so a job is renamed, split or added in `ci.yml` alone; keep the name `required` and
+force-pushing `main`. That job passes only when `ci`, `fast`, `containers` (every shard),
+`coverage` and `repeats` did, so a job is renamed, split or added in `ci.yml` alone; keep the name `required` and
 its `needs` list. The
 repository is public, so hosted runners cost nothing, and a pull request's checks finish in
 about half an hour where `make push-gate` takes about an hour and a half here and has run this

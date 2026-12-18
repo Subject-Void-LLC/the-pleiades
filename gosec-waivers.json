@@ -140,6 +140,12 @@
       "reason": "Owned by Phase 101c (mesh identity enforcement). This is the CredentialsEnv constant, the string \"NATS_CREDS_FILE\", and it is the NAME OF AN ENVIRONMENT VARIABLE rather than a credential or any part of one. G101 is a heuristic over identifier and literal text: the identifier begins with \"Credentials\" because the variable it names is where an operator puts the PATH to a credential file, and the literal contains \"CREDS\" for the same reason. Neither is a secret and neither can become one. The value this names is read by topology.CredentialsFromEnv, which takes the path, reads the file and returns its bytes to the caller; the constant itself is compiled into three binaries, a compose overlay and a Helm chart, all of which state it in plain text already because an operator has to set it. It exists as a constant precisely so those six copies cannot drift, which is the opposite of a hardcoded credential: a hardcoded credential is a value that should not be in source, and this is a name that must be identical everywhere it appears. Identical in kind to the internal/auth/scopes.go and pkg/wire/dispatch.go entries above."
     },
     {
+      "file": "tools/failures/repeats.go",
+      "line": "88",
+      "rule_id": "G703",
+      "reason": "Owned by the future-proof CI work (the repeats job), added 2026-12-18. tools/failures is a developer and CI command under tools/: package main, never linked into any cmd/ composition root, never reachable from a network path, never packaged, the same boundary as the tools/testgate/report.go G703 waiver on summarize. This is say's os.OpenFile of the path in GITHUB_STEP_SUMMARY, which GitHub Actions sets for each step to the file that step's summary page is built from; gosec traces the environment variable into a filesystem path. It is opened only to append text this tool wrote, with O_APPEND|O_CREATE|O_WRONLY and mode 0o600, never read, executed or passed to a command, and nothing is opened when the variable is unset. A process whose environment an attacker controls has already lost what this rule protects. Re-review if this path ever comes from anything but GITHUB_STEP_SUMMARY."
+    },
+    {
       "file": "tools/testgate/report.go",
       "line": "105",
       "rule_id": "G703",

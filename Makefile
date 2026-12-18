@@ -1,4 +1,4 @@
-.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec gosec-platforms govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers pr-check pr-check-vet cover-changed mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
+.PHONY: resources-record up up-plan setup setup-env-check down backup restore decom build devtools vet fmt fmt-fix tidy-check test test-race test-no-docker test-repeat test-integration gosec gosec-platforms govulncheck govulncheck-platforms arch coverage docs-lint docs-gen-check schema-compat helm-lint templ-gen templ-gen-check tools hooks lsp commitgate sweep sweep-dry sweep-timer sweep-timer-off dev-cert ui-dev ui-stop break-glass image-tools image-scan ci ci-remote push-gate test-full push-gate-full coverage-measured ci-fast ci-containers ci-repeats pr-check pr-check-vet cover-changed mac-check bsd-check win-check ci-images ci-branch-plan branch-containers workflow-lint monitor-test doctor test-clean-room release release-notes release-dry-run release-fips release-fips-dry-run
 
 # Every go command a recipe runs, and every one the programs it starts run
 # (tools/testgate, the scanners' builds), uses the release go.mod's
@@ -721,10 +721,18 @@ resources-record:
 # shards never narrows test-repeat inside ci or push-gate. Unset tests all.
 FAST_SHARD ?=
 FAST_SHARD_FLAG = $(if $(FAST_SHARD),-shard $(FAST_SHARD))
+
+# TESTGATE_RECORDS, when set, is a directory each CI tier writes its tolerant
+# pass's testgate record to (testgate -report-out), named for the job, so
+# ci-repeats can read which failures the run tolerated as contention. Unset
+# writes no record.
+TESTGATE_RECORDS ?=
+RECORD_OUT = $(if $(TESTGATE_RECORDS),-report-out $(TESTGATE_RECORDS)/$(1).json)
+RECORD_DIR = $(if $(TESTGATE_RECORDS),mkdir -p $(TESTGATE_RECORDS);)
 ci-fast:
 	@$(SPLIT_PACKAGES); \
-	mkdir -p $(COVERAGE_DIR); \
-	go run ./tools/testgate -full $(FAST_SHARD_FLAG) -coverage-out $(COVERAGE_DIR)/fast.json $$fast
+	mkdir -p $(COVERAGE_DIR); $(RECORD_DIR) \
+	go run ./tools/testgate -full $(FAST_SHARD_FLAG) -coverage-out $(COVERAGE_DIR)/fast.json $(call RECORD_OUT,fast$(if $(FAST_SHARD),-$(subst /,-of-,$(FAST_SHARD)))) $$fast
 	$(MAKE) test-repeat
 
 # ci-containers runs one shard (SHARD=k/n) of the container packages, each
@@ -734,9 +742,21 @@ SHARD ?= 1/1
 ci-containers:
 	@$(SPLIT_PACKAGES); \
 	$(ONLY_PACKAGES); \
-	mkdir -p $(COVERAGE_DIR); \
+	mkdir -p $(COVERAGE_DIR); $(RECORD_DIR) \
 	go run ./tools/testgate -full -p $(DOCKER_TEST_PARALLELISM) -shard $(SHARD) \
-		-coverage-out $(COVERAGE_DIR)/containers-$(subst /,-of-,$(SHARD)).json $$docker
+		-coverage-out $(COVERAGE_DIR)/containers-$(subst /,-of-,$(SHARD)).json \
+		$(call RECORD_OUT,containers-$(subst /,-of-,$(SHARD))) $$docker
+
+# ci-repeats fails a test this CI run tolerated as contention when two of
+# the last 30 CI runs, main's or a pull request's, tolerated it too
+# (tools/failures repeats): a real concurrency bug passes when re-run alone
+# just as contention does, and repeating is what tells them apart. It reads
+# this run's records from TESTGATE_RECORDS and the others' through gh
+# (GH_TOKEN, actions: read), and fails on no record or an unreadable history.
+ci-repeats:
+	@[ -n "$(TESTGATE_RECORDS)" ] || { echo "ci-repeats: set TESTGATE_RECORDS to the directory of this run's testgate records" >&2; exit 2; }
+	@mkdir -p $(TESTGATE_RECORDS)
+	go run ./tools/failures repeats -this $(TESTGATE_RECORDS)
 
 # cover-changed checks coverage before a commit, where pr-check checks it
 # after one: it tests only the container-free packages holding a changed

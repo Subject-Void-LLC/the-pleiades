@@ -153,7 +153,8 @@ Append a rule when a diagnosis teaches one; name the failure patterns it comes f
 8. **Each Docker step a fixture leans on has its own transient failure under load**: the credential helper
    during a build or pull, port publishing, a published port forwarded through the wrong network, a container
    slow to report ready. Retry each on its own named error and nothing else; a failure that passes alone is
-   contention only until it repeats. FAILURE_PATTERNS 61, 575, 601, 622, 629.
+   contention only until it repeats, and CI's `repeats` job fails it once three of the last 30 CI runs
+   tolerated it (`make ci-repeats`). FAILURE_PATTERNS 61, 575, 601, 622, 629.
 9. **Clean Docker only when nothing is using it**, and never the cached test images or named volumes (the
    docker-clean skill and the docker-cleaner agent hold the procedure).
 28. **A published port that refuses while the server says it listens is a lost bind until `make doctor` says
