@@ -1,0 +1,1 @@
+An external Collection program can no longer leave its memory, and with it a device's credential, in a core dump when it crashes, and when the machine runs out of memory the kernel now ends the program before the process supervising it. A call is refused when the launcher cannot set this, for example when the `pleiades` executable is not readable by the user running it.
