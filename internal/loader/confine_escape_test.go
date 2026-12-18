@@ -515,14 +515,16 @@ func TestSupervisor_CatchesAChainThatKeepsStarting(t *testing.T) {
 	opts.testWritable = []string{record}
 	beat := filepath.Join(record, "beat")
 	// Bounded, and stopped by a file, so a supervisor that misses it does not
-	// leave it running on the machine that ran the test.
+	// leave it running on the machine that ran the test. The chain starts late
+	// on purpose: the wait for its beats must hold until the first is written,
+	// which a busy CI runner showed it once did not (a missing file ended it).
 	oneMethodProgram(t, dir, "loadertest.chain.run", false, `next() {
   echo >> '`+beat+`'
   if [ "$1" -lt 1500 ]; then next $(($1 + 1)) & wait; return; fi
   while [ ! -e '`+record+`/stop' ]; do sleep 0.1; done
 }
-next 0 >/dev/null 2>&1 3>&- &
-while [ "$(wc -l < '`+beat+`')" -lt 50 ]; do :; done
+{ sleep 0.3; next 0; } >/dev/null 2>&1 3>&- &
+while [ ! -e '`+beat+`' ] || [ "$(wc -l < '`+beat+`')" -lt 50 ]; do :; done
 printf '{"changed":true}\n' >&3`)
 	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(record, "stop"), nil, 0o600) })
 	d := loadOne(t, dir, "loadertest.chain.run", opts)
