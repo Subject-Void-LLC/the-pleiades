@@ -124,6 +124,10 @@ func {{.FunctionName}}Descriptor() collection.Descriptor {
 			// generated it.
 			EngineVersion: {{quote .EngineConstraint}},
 {{- end}}
+			// Size is how much the program, the interpreter and the
+			// script together may use: S is 256 MiB of private memory a
+			// process, 32 threads and processes, and files up to 64 MiB.
+			Size:   collection.SizeSmall,
 			Status: collection.StatusImplemented,
 			Reversibility: collection.Reversibility{
 				Reversible: false,

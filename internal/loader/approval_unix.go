@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,10 +79,18 @@ func parseApprovals(path string, data []byte) ([]Approval, error) {
 	if dec.More() {
 		return nil, fmt.Errorf("approval list %s has data after its one document, so no program in the directory is approved", path)
 	}
-	if list.Version != approvalVersion {
-		return nil, fmt.Errorf("approval list %s is version %d; this build reads version %d only", path, list.Version, approvalVersion)
+	if !slices.Contains(readableVersions, list.Version) {
+		return nil, fmt.Errorf("approval list %s is version %d; this build reads versions %v only", path, list.Version, readableVersions)
 	}
+	seen := map[[2]string]bool{}
 	for _, a := range list.Approvals {
+		if seen[[2]string{a.Program, a.Digest}] {
+			return nil, fmt.Errorf("approval list %s approves %s (%s) twice, so no program in the directory is approved", path, a.Program, a.Digest)
+		}
+		seen[[2]string{a.Program, a.Digest}] = true
+		if list.Version == 1 && a.Limits != nil {
+			return nil, fmt.Errorf("approval list %s is version 1 and gives limits, which version 1 has not; no program in the directory is approved", path)
+		}
 		if err := a.validate(); err != nil {
 			return nil, fmt.Errorf("approval list %s is refused whole, so no program in the directory is approved: %w", path, err)
 		}
@@ -117,7 +126,8 @@ func checkApproved(approved map[string][]string, path, digest string) error {
 
 // Approve adds a to dir's approval list, creating the list if there is
 // none. An approval already present (the same program and digest) is not
-// added twice. The list is written whole to a temporary file beside it,
+// added twice: its limits become a's, so approving a build again changes the
+// sizes it runs at. The list is written whole to a temporary file beside it,
 // readable and writable by this user only, and renamed over it, so a
 // reader never sees half a list.
 func Approve(dir string, a Approval) error {
@@ -137,8 +147,12 @@ func Approve(dir string, a Approval) error {
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(approvals, func(e Approval) bool { return e.Program == a.Program && e.Digest == a.Digest }) {
-		return nil
+	if i := slices.IndexFunc(approvals, func(e Approval) bool { return e.Program == a.Program && e.Digest == a.Digest }); i >= 0 {
+		if maps.Equal(approvals[i].Limits, a.Limits) {
+			return nil
+		}
+		approvals[i] = a
+		return writeApprovals(root, approvals)
 	}
 	return writeApprovals(root, append(approvals, a))
 }
@@ -182,7 +196,13 @@ func writeApprovals(root string, approvals []Approval) error {
 	if approvals == nil {
 		approvals = []Approval{}
 	}
-	data, err := json.MarshalIndent(approvalList{Version: approvalVersion, Approvals: approvals}, "", "  ")
+	// Version 2 only when it holds what version 1 cannot, so an older build
+	// sharing the directory keeps reading a list that chooses no sizes.
+	version := 1
+	if slices.ContainsFunc(approvals, func(a Approval) bool { return len(a.Limits) > 0 }) {
+		version = approvalVersion
+	}
+	data, err := json.MarshalIndent(approvalList{Version: version, Approvals: approvals}, "", "  ")
 	if err != nil {
 		return err
 	}

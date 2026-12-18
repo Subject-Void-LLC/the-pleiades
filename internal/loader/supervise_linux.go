@@ -88,6 +88,10 @@ type supervisorSpec struct {
 	Off   bool
 	// Grace is how long after SIGTERM the program is killed.
 	Grace time.Duration
+	// Limits is what the program may use. Counted starts it in a user
+	// namespace of its own, where its threads can be counted.
+	Limits  Limits
+	Counted bool
 }
 
 // specRule is a confineRule in a form JSON carries.
@@ -116,6 +120,9 @@ type supervisorReport struct {
 	Left int
 	// Remaining reports that some were still there when sweepBudget ran out.
 	Remaining bool
+	// Peak is the most memory, in bytes, the program held at once, as the
+	// kernel counts its resident set.
+	Peak uint64 `json:",omitempty"`
 }
 
 // init turns a process started as a supervisor into one. It is here, not in a
@@ -138,6 +145,7 @@ func (s *sandbox) start(cmd *exec.Cmd) (wait func() (left int, err error), err e
 	spec := supervisorSpec{
 		Path: cmd.Path, Name: cmd.Args[0], Command: cmd.Args[1], Response: cmd.ExtraFiles[0] != nil,
 		ABI: s.abi, Off: s.off, Grace: cmd.WaitDelay,
+		Limits: s.limits, Counted: s.limits.Threads > 0 && userNamespaces() == nil,
 	}
 	for _, r := range s.rules {
 		spec.Rules = append(spec.Rules, specRule{Path: r.path, Access: r.access, Required: r.required})
@@ -172,6 +180,10 @@ func (s *sandbox) start(cmd *exec.Cmd) (wait func() (left int, err error), err e
 		// The supervisor alone held the other end, so this ends at once.
 		data, _ := io.ReadAll(io.LimitReader(reportRead, maxReport))
 		_, _ = lifeWrite.Close(), reportRead.Close()
+		var r supervisorReport
+		if json.Unmarshal(bytes.TrimPrefix(data, []byte{startingMark}), &r) == nil {
+			s.peak = r.Peak
+		}
 		return judgeReport(data, waitErr)
 	}, nil
 }
@@ -302,7 +314,7 @@ func runSupervised(arg string, life, program *os.File, response func() *os.File,
 		}
 		defer keep.close()
 		starting()
-		cmd, err = startLauncher(keep, arg, extra)
+		cmd, err = startLauncher(keep, arg, extra, spec.Counted)
 	}
 	if err != nil {
 		return supervisorReport{StartError: err.Error()}
@@ -345,6 +357,9 @@ func runSupervised(arg string, life, program *os.File, response func() *os.File,
 			var r supervisorReport
 			if err != nil {
 				r.Ended = err.Error()
+			}
+			if u, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok && u.Maxrss > 0 {
+				r.Peak = uint64(u.Maxrss) * 1024 // #nosec G115 -- checked positive; the kernel counts it in KiB.
 			}
 			r.Left, r.Remaining = sweep(sweepBudget, func() { keep.killAll(); killChildren() })
 			return r

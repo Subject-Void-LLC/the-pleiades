@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/remoteexec"
@@ -195,12 +196,16 @@ type sandbox struct {
 	rules   []confineRule
 	abi     int
 	off     bool
+	limits  Limits
+	// peak is the most memory the program held, once it has ended, where the
+	// platform can say.
+	peak uint64
 }
 
 // newSandbox creates the run's private scratch directory, readable and
-// writable by this user only, and the rules the program starts under.
-// The caller must call close when the run is over.
-func newSandbox(programPath string, o Options) (*sandbox, error) {
+// writable by this user only, and the rules and limits the program starts
+// under. The caller must call close when the run is over.
+func newSandbox(programPath string, o Options, limits Limits) (*sandbox, error) {
 	scratch, err := os.MkdirTemp("", "pleiades-external-")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the program's scratch directory: %w", err)
@@ -209,7 +214,7 @@ func newSandbox(programPath string, o Options) (*sandbox, error) {
 	for _, w := range o.testWritable {
 		rules = append(rules, confineRule{path: w, access: readWrite, required: true})
 	}
-	return &sandbox{scratch: scratch, rules: rules, abi: o.abi, off: o.unconfined}, nil
+	return &sandbox{scratch: scratch, rules: rules, abi: o.abi, off: o.unconfined, limits: limits}, nil
 }
 
 // env is the program's environment: scrubbedEnv, with TMPDIR pointing at
@@ -221,7 +226,14 @@ func (s *sandbox) env() []string {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "TMPDIR="+s.scratch)
+	env = append(env, "TMPDIR="+s.scratch)
+	// Go sizes its scheduler to the machine, and a program that may run only
+	// so many threads must not try to use more processors than it has
+	// threads for.
+	if s.limits.Threads > 0 {
+		env = append(env, "GOMAXPROCS="+strconv.FormatUint(s.limits.GOMAXPROCS(), 10))
+	}
+	return env
 }
 
 // close removes the scratch directory and everything the program left in

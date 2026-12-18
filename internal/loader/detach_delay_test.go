@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/collection"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/remoteexec"
 )
 
@@ -19,7 +20,7 @@ import (
 func TestNewCommand_ADetachedRunWaitsOutTheStop(t *testing.T) {
 	o := testOptions()
 	path := filepath.Join(t.TempDir(), "prog")
-	sb, err := newSandbox(path, o)
+	sb, err := newSandbox(path, o, sizeLimits[collection.SizeSmall])
 	if err != nil {
 		t.Fatal(err)
 	}

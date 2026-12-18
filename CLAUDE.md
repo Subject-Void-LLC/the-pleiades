@@ -921,7 +921,7 @@ grants (never one reaching `.pleiades/` or containing the home directory), and t
 marks itself non-dumpable first (FAILURE_PATTERNS 251, 254). A seccomp filter
 (`internal/loader/seccomp_linux.go`) refuses it any Unix socket but a pair joined to itself, and a supervisor
 (`supervise_linux.go`, this executable re-run from the loader's `init`) stops whatever it started when the
-call ends, at one stroke from Landlock ABI 6 (`launch_linux.go`) and within 5 seconds at best before it. `collection approve` asks before it runs the program at all. Memory and process counts are not capped; loading is refused wherever
+call ends, at one stroke from Landlock ABI 6 (`launch_linux.go`) and within 5 seconds at best before it. `collection approve` asks before it runs the program at all. Each method declares a size (`collection.Size`, S default to XL; `internal/loader/limits.go`) that the approval may change per build: hard RLIMIT_DATA and RLIMIT_FSIZE, RLIMIT_NPROC inside a user namespace of the launcher's own (else a load warning), GOMAXPROCS, and the filter refusing memfd, System V and shared anonymous memory; memory is per process and scratch is not capped yet (a cgroup tier and a machine-wide budget are the next branch). Loading is refused wherever
 Landlock or the filter is absent: every platform but Linux on amd64 or arm64. `forge new-external` scaffolds one. Device types and
 sync plugins remain `internal/`-only (see `docs/11-extending-pleiades.md`).
 

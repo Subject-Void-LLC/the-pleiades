@@ -5,3 +5,6 @@ package main
 
 // sysSchedSetattr is sched_setattr.
 const sysSchedSetattr = 314
+
+// sysMemfdCreate is memfd_create.
+const sysMemfdCreate = 319

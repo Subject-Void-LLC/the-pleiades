@@ -528,6 +528,14 @@ while [ ! -e '`+beat+`' ] || [ "$(wc -l < '`+beat+`')" -lt 50 ]; do :; done
 printf '{"changed":true}\n' >&3`)
 	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(record, "stop"), nil, 0o600) })
 	d := loadOne(t, dir, "loadertest.chain.run", opts)
+	// The chain grows while the program waits to count 50 beats, and on a
+	// busy machine past L's 128 processes, after which the program cannot
+	// start the wc it counts with and never ends. What this holds is the
+	// supervisor's stroke, not the limit, so the chain is given the most an
+	// approval may.
+	approveAt(t, dir, "loadertest_chain_run", map[string]Limits{"loadertest.chain.run": {
+		Size: collection.SizeExtraLarge, Memory: 8 << 30, Threads: largest.Threads, File: 64 << 20,
+	}})
 	if _, err := d.Invoke(t.Context(), newRecordingContext(), newSSHDevice(), nil); err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}

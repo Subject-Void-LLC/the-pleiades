@@ -70,10 +70,20 @@
 // and with an OOM score of 1000, so when memory runs out the kernel ends it
 // before its supervisor (keepFromCoreAndFirstToGo).
 //
+// What a program may use is set by the size its method declares, S unless
+// it says otherwise, or the size the person approving its build chose
+// (limits.go): hard limits on each process's private memory and the largest
+// file it writes, and, in a user namespace of its own, on its threads and
+// processes together (limits_linux.go), set last in the launcher. The program
+// runs without CAP_SYS_RESOURCE, so it cannot raise them, and the filter
+// refuses it the memory they do not count (shared, memfd, System V, mapped to
+// grow down). Memory is
+// limited per process, not in total; scratch space only file by file, though
+// on a tmpfs it is memory; and kernel memory not at all.
+//
 // Network access is not confined: a method must reach devices on their
 // own ports, which no rule can list in advance, and so a service on this
-// machine's own TCP ports is reachable too. Nor is what it uses: memory,
-// processes and scratch space have no cap. Where Landlock or the filter is
+// machine's own TCP ports is reachable too. Where Landlock or the filter is
 // absent (an older Linux kernel, and every other platform) Load refuses rather
 // than running anything unconfined.
 //

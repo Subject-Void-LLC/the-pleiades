@@ -142,10 +142,15 @@ func TestApproval_WithdrawingItStopsTheNextCall(t *testing.T) {
 func TestApproval_AFaultyListIsRefusedWhole(t *testing.T) {
 	good := "sha256:" + strings.Repeat("a", 64)
 	for name, content := range map[string]string{
-		"not JSON":        `{"version": 1, "approvals": [`,
-		"an unknown key":  `{"version": 1, "approvals": [], "trusted": true}`,
-		"another version": `{"version": 2, "approvals": []}`,
-		"trailing data":   `{"version": 1, "approvals": []} {}`,
+		"not JSON":                   `{"version": 1, "approvals": [`,
+		"an unknown key":             `{"version": 1, "approvals": [], "trusted": true}`,
+		"another version":            `{"version": 3, "approvals": []}`,
+		"limits on an older version": `{"version": 1, "approvals": [{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z", "limits": {"x.run": {"size": "M"}}}]}`,
+		"numbers for a named size":   `{"version": 2, "approvals": [{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z", "limits": {"x.run": {"size": "M", "memory": 1}}}]}`,
+		"XL with too little memory":  `{"version": 2, "approvals": [{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z", "limits": {"x.run": {"size": "XL", "memory": 1048576, "threads": 64, "file": 67108864}}}]}`,
+		"one build approved twice":   `{"version": 1, "approvals": [{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z"}, {"program": "x", "digest": "` + good + `", "approved_by": "b", "approved_at": "2026-09-19T00:00:00Z"}]}`,
+		"an unknown size":            `{"version": 2, "approvals": [{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z", "limits": {"x.run": {"size": "XXL"}}}]}`,
+		"trailing data":              `{"version": 1, "approvals": []} {}`,
 		"one bad digest": `{"version": 1, "approvals": [
 			{"program": "x", "digest": "` + good + `", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z"},
 			{"program": "y", "digest": "sha256:short", "approved_by": "a", "approved_at": "2026-09-18T00:00:00Z"}]}`,

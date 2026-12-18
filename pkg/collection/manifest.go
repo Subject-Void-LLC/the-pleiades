@@ -214,6 +214,11 @@ type Manifest struct {
 	// from somewhere else, is free.
 	EngineVersion string `json:"engineVersion,omitempty"`
 
+	// Size is how much an external Collection's program may use while it
+	// runs this method (see Size). Empty means SizeSmall. A built-in method
+	// leaves it empty.
+	Size Size `json:"size,omitempty"`
+
 	Status Status `json:"status"`
 
 	// Reversibility says whether this method can ever produce an

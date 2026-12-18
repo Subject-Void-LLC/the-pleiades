@@ -32,6 +32,11 @@ import (
 //     A program may make each for the calling thread, named as 0. One naming a
 //     thread by its ID is refused even for its own, since a filter cannot tell.
 //     sched_setaffinity stays, as ordinary libraries name a thread in it.
+//   - memory that RLIMIT_DATA does not count: memfd_create and memfd_secret,
+//     System V shared memory and message queues (which also outlive the
+//     call), anonymous memory mapped shared, and memory mapped to grow down,
+//     which the kernel counts as stack. None is how Go or an ordinary C
+//     library gets its memory or its threads' stacks.
 //   - the 32-bit system calls a 64-bit kernel also answers, which number the
 //     same calls differently.
 
@@ -122,6 +127,21 @@ func programFilter(abi int) filter {
 		f.retIf(unix.SOCK_RAW, refuse(unix.EACCES)) // a datagram pair by another name
 	})
 	f.onCall(unix.SYS_IO_URING_SETUP, func(f *filter) { f.ret(refuse(unix.ENOSYS)) })
+	// A library offered memfd_create falls back on a file when told it does
+	// not exist; System V memory has no such fallback, and is refused.
+	f.onCall(unix.SYS_MEMFD_CREATE, func(f *filter) { f.ret(refuse(unix.ENOSYS)) })
+	f.onCall(unix.SYS_MEMFD_SECRET, func(f *filter) { f.ret(refuse(unix.ENOSYS)) })
+	f.onCall(unix.SYS_SHMGET, func(f *filter) { f.ret(refuse(unix.EPERM)) })
+	f.onCall(unix.SYS_MSGGET, func(f *filter) { f.ret(refuse(unix.EPERM)) })
+	f.onCall(unix.SYS_MMAP, func(f *filter) {
+		f.load(argument(3))
+		f.and(unix.MAP_TYPE | unix.MAP_ANONYMOUS)
+		f.retIf(unix.MAP_SHARED|unix.MAP_ANONYMOUS, refuse(unix.EPERM))
+		f.retIf(unix.MAP_SHARED_VALIDATE|unix.MAP_ANONYMOUS, refuse(unix.EPERM))
+		f.load(argument(3))
+		f.and(unix.MAP_GROWSDOWN)
+		f.retIf(unix.MAP_GROWSDOWN, refuse(unix.EPERM))
+	})
 	for _, call := range []uint32{unix.SYS_PRLIMIT64, unix.SYS_SCHED_SETSCHEDULER, unix.SYS_SCHED_SETPARAM, unix.SYS_SCHED_SETATTR} {
 		f.onCall(call, func(f *filter) {
 			f.load(argument(0))

@@ -39,6 +39,8 @@ type program struct {
 	// protocol is the version this build and the program agreed on, sent on
 	// every invoke so a program speaking several answers in it.
 	protocol int
+	// sizes is the size each method declares, by its name.
+	sizes map[string]collection.Size
 }
 
 // method returns the proxy for fqcn in mode: the collection.Method that
@@ -60,11 +62,17 @@ func (p *program) invoke(ctx context.Context, fqcn string, mode collection.Mode,
 	// Verified at the point of execution, not only at load: the file on
 	// disk is what runs, and it could have changed, or lost its approval,
 	// since. What runs is this open file, not whatever holds the name.
-	prog, err := p.openVerified()
+	prog, approvals, err := p.openVerified()
 	if err != nil {
 		return collection.Result{}, fmt.Errorf("external collection method %q refused: %w", fqcn, err)
 	}
 	defer func() { _ = prog.Close() }()
+	// Read from the approval just checked, so a build approved again at
+	// another size runs at it from its next call.
+	limits, err := limitsFor(approvals, filepath.Base(p.path), p.digest, fqcn, p.sizes[fqcn])
+	if err != nil {
+		return collection.Result{}, fmt.Errorf("external collection method %q refused: %w", fqcn, err)
+	}
 
 	req := buildRequest(fqcn, mode, params, device, rc.InjectSecrets(), filepath.Base(p.path))
 	// The version agreed at load, so a program speaking several answers in
@@ -83,7 +91,7 @@ func (p *program) invoke(ctx context.Context, fqcn string, mode collection.Mode,
 	// The encoded request holds the credential in plain bytes. They are
 	// overwritten as soon as the program has read them, which Wait
 	// guarantees has happened by the time run returns.
-	out := p.run(ctx, body, prog)
+	out := p.run(ctx, body, prog, limits)
 	clear(body)
 
 	p.logOutput(ctx, fqcn, mode, out, secrets)
@@ -116,22 +124,23 @@ func recordFacts(rc sdk.RunbookContext, fqcn string, facts map[string]any) error
 // program, refuses a program whose bytes no longer hash to the digest
 // pinned when it was loaded (naming both) or whose approval has since
 // been withdrawn, and returns the program open, for the run to execute
-// through that same file. The caller closes it.
-func (p *program) openVerified() (*os.File, error) {
+// through that same file, with the approvals it was checked against. The
+// caller closes it.
+func (p *program) openVerified() (*os.File, []Approval, error) {
 	resolved, err := checkDir(p.dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if resolved != p.dir {
-		return nil, fmt.Errorf("directory %s now resolves to %s", p.dir, resolved)
+		return nil, nil, fmt.Errorf("directory %s now resolves to %s", p.dir, resolved)
 	}
 	prog, digest, err := openProgram(p.path)
 	if err != nil {
-		return nil, fmt.Errorf("program %s %w", p.path, err)
+		return nil, nil, fmt.Errorf("program %s %w", p.path, err)
 	}
-	refuse := func(err error) (*os.File, error) {
+	refuse := func(err error) (*os.File, []Approval, error) {
 		_ = prog.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if digest != p.digest {
 		return refuse(fmt.Errorf("program %s changed after it was loaded (loaded as %s, now %s); it must be loaded again before it can run", p.path, p.digest, digest))
@@ -143,7 +152,7 @@ func (p *program) openVerified() (*os.File, error) {
 	if err := checkApproved(approvedDigests(approvals), p.path, digest); err != nil {
 		return refuse(fmt.Errorf("%w (its approval was withdrawn after it was loaded)", err))
 	}
-	return prog, nil
+	return prog, approvals, nil
 }
 
 // buildRequest builds the one request a call sends. device may be nil for
@@ -201,19 +210,21 @@ type runOutcome struct {
 	resp     responseRead
 	heldOpen bool
 	left     int // processes the program left behind, all killed
+	limits   Limits
+	peak     uint64 // the most memory it held, where the platform says
 }
 
 // run starts the program with body on stdin and the response channel as
 // file descriptor 3, waits for it within InvokeTimeout (and ctx), and
 // collects the response.
-func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcome {
+func (p *program) run(ctx context.Context, body []byte, prog *os.File, limits Limits) runOutcome {
 	o := p.opts
-	out := runOutcome{stdout: newCappedBuffer(o.MaxOutput), stderr: newCappedBuffer(o.MaxOutput)}
+	out := runOutcome{stdout: newCappedBuffer(o.MaxOutput), stderr: newCappedBuffer(o.MaxOutput), limits: limits}
 
 	ictx, cancel := context.WithTimeout(ctx, o.InvokeTimeout)
 	defer cancel()
 
-	sb, err := newSandbox(p.path, o)
+	sb, err := newSandbox(p.path, o, limits)
 	if err != nil {
 		out.startErr = err
 		return out
@@ -250,6 +261,7 @@ func (p *program) run(ctx context.Context, body []byte, prog *os.File) runOutcom
 	}
 
 	out.left, out.runErr = wait()
+	out.peak = sb.peak
 	if out.runErr != nil && ctx.Err() != nil {
 		out.canceled = ctx.Err()
 	} else if out.runErr != nil && ictx.Err() != nil {
@@ -284,7 +296,7 @@ func (p *program) interpret(ctx context.Context, fqcn string, mode collection.Mo
 	case out.resp.oversize:
 		return wire.ChildResponse{}, fmt.Errorf("%s wrote a response over the %d-byte limit (stderr: %q)", name, p.opts.MaxResponse, stderr)
 	case out.runErr != nil && !errors.Is(out.runErr, exec.ErrWaitDelay):
-		return wire.ChildResponse{}, fmt.Errorf("%s exited with an error: %v (stderr: %q)", name, out.runErr, stderr)
+		return wire.ChildResponse{}, fmt.Errorf("%s exited with an error: %v%s (stderr: %q)", name, out.runErr, reachedLimit(out.stderr.String(), out.runErr.Error(), out.limits, out.peak), stderr)
 	case out.resp.err != nil && !out.heldOpen:
 		return wire.ChildResponse{}, fmt.Errorf("%s: reading its response failed: %w", name, out.resp.err)
 	}

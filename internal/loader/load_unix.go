@@ -123,6 +123,13 @@ func Load(ctx context.Context, dir string, opts Options) (*Set, error) {
 	for _, p := range programs {
 		o.Logger.Info("loaded external collection", "program", p.Path, "digest", p.Digest, "methods", p.Methods)
 	}
+	if len(programs) > 0 && !o.unconfined {
+		// Said once per load, not per call: the cap is a property of the
+		// machine, and the rest of a program's limits still hold.
+		if err := userNamespaces(); err != nil {
+			warnings = append(warnings, fmt.Sprintf("a program's threads and processes are not limited on this machine, though its memory and file sizes are: %v", err))
+		}
+	}
 	for _, w := range warnings {
 		o.Logger.Warn("external collection warning", "warning", w)
 	}
@@ -296,7 +303,10 @@ func register(found []candidate, o Options) ([]Program, error) {
 	var programs []Program
 	var registered []string
 	for _, c := range found {
-		prog := &program{path: c.path, dir: filepath.Dir(c.path), digest: c.digest, opts: o, protocol: c.protocol.Version}
+		prog := &program{path: c.path, dir: filepath.Dir(c.path), digest: c.digest, opts: o, protocol: c.protocol.Version, sizes: map[string]collection.Size{}}
+		for _, m := range c.desc.Methods {
+			prog.sizes[m.Name] = m.Manifest.Size.OrDefault()
+		}
 		p := Program{Path: c.path, Digest: c.digest, Protocol: c.protocol.Version}
 		// The program's capabilities first, so its methods may require them.
 		// The provider is the loader's own name for the program, never the
