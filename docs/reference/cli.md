@@ -810,10 +810,14 @@ approve a build of a program in PLEIADES_COLLECTIONS_DIR, asking before it runs 
 | --- | --- | --- | --- |
 | --digest | `string` | - | approve this build (sha256:<hex>) without inspecting the program, for an image build or a rolling upgrade |
 | --yes | `bool` | `false` | answer yes to both questions, still showing what the program provides |
+| --size | `key=value` | - | run a method at another size than it declares, as <method>=S, M or L (repeatable) |
+| --limits | `key=value` | - | run a method at size XL with these limits, as <method>=memory=16GiB,threads=256,file=8GiB (repeatable) |
 
 `pleiades collection approve note`
 
 `pleiades collection approve note --digest sha256:<64 hex digits>`
+
+`pleiades collection approve search --size search.query=L`
 
 ### pleiades collection revoke
 

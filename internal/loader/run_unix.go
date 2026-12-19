@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/Subject-Void-LLC/the-pleiades/internal/redact"
+	"github.com/Subject-Void-LLC/the-pleiades/pkg/collection"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/external"
 	"github.com/Subject-Void-LLC/the-pleiades/pkg/remoteexec"
 )
@@ -79,7 +80,11 @@ func runDescribe(ctx context.Context, path string, prog *os.File, o Options) (ex
 	dctx, cancel := context.WithTimeout(ctx, o.DescribeTimeout)
 	defer cancel()
 
-	sb, err := newSandbox(path, o)
+	// A program describes itself before any method's size is known, so it
+	// does at L: what it maps as it starts may be more than its methods'
+	// sizes allow (a runtime reserving memory up front), and describing reads
+	// nothing secret.
+	sb, err := newSandbox(path, o, sizeLimits[collection.SizeLarge])
 	if err != nil {
 		return external.Description{}, err
 	}

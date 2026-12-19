@@ -40,6 +40,7 @@ const (
 	runMethod   = "loadertest.goprog.run"
 	failMethod  = "loadertest.goprog.fail"
 	reachMethod = "loadertest.goprog.reach"
+	growMethod  = "loadertest.goprog.grow"
 )
 
 // reversibility is every method's answer: these fixtures change nothing.
@@ -77,6 +78,15 @@ func main() {
 				Reversibility: reversibility,
 			},
 			Invoke: reach,
+		},
+		collection.Descriptor{
+			Name: growMethod,
+			Manifest: collection.Manifest{
+				Status:        collection.StatusImplemented,
+				Reversibility: reversibility,
+				Size:          collection.SizeMedium,
+			},
+			Invoke: grow,
 		},
 	)
 }

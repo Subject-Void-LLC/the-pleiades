@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,9 +86,12 @@ func runCollectionApprove(args []string) error {
 	fs := flag.NewFlagSet("collection approve", flag.ContinueOnError)
 	digest := fs.String("digest", "", "approve this build (sha256:<hex>) without inspecting the program")
 	yes := fs.Bool("yes", false, "approve without asking")
+	chosen := methodLimits{}
+	fs.Var(sizeFlag{chosen}, "size", "run a method at another size than it declares, as <method>=S, M or L (repeatable)")
+	fs.Var(limitsFlag{chosen}, "limits", "run a method at size XL with these limits, as <method>=memory=16GiB,threads=256,file=8GiB (repeatable)")
 	program, err := parseOneArg(fs, args)
 	if err != nil {
-		return fmt.Errorf("usage: pleiades collection approve <program> [--digest sha256:<hex>] [--yes]: %w", err)
+		return fmt.Errorf("usage: pleiades collection approve <program> [--digest sha256:<hex>] [--yes] [--size <method>=S|M|L ...] [--limits <method>=memory=<bytes>,threads=<count>,file=<bytes> ...]: %w", err)
 	}
 	dir, err := collectionsDir()
 	if err != nil {
@@ -115,18 +120,30 @@ func runCollectionApprove(args []string) error {
 		if err != nil {
 			return err
 		}
-		printDescription(program, found, desc)
+		if len(chosen) == 0 {
+			chosen = earlierChoice(dir, program, found)
+		}
+		recorded, err := chosen.against(desc)
+		if err != nil {
+			return err
+		}
+		printDescription(program, found, desc, chosen)
 		if !*yes && !confirm("Approve this build to run, with the credential each task is given? [y/N] ") {
 			return errors.New("not approved")
 		}
 		*digest = found
+		chosen = recorded
 	}
 
+	if len(chosen) == 0 {
+		chosen = earlierChoice(dir, program, *digest)
+	}
 	if err := loader.Approve(dir, loader.Approval{
 		Program:    program,
 		Digest:     *digest,
 		ApprovedBy: approver(),
 		ApprovedAt: time.Now().UTC().Format(time.RFC3339),
+		Limits:     chosen.orNil(),
 	}); err != nil {
 		return err
 	}
@@ -143,7 +160,7 @@ func runCollectionApprove(args []string) error {
 // (termsafe.EscapeLine): an escape sequence, a carriage return or a
 // newline in a summary could otherwise draw a fake method list, or a fake
 // "approved" line, over the real one.
-func printDescription(program, digest string, desc external.Description) {
+func printDescription(program, digest string, desc external.Description, chosen methodLimits) {
 	fmt.Printf("program: %s\ndigest:  %s\nmethods:\n", termsafe.EscapeLine(program), digest)
 	for _, m := range desc.Methods {
 		fmt.Printf("  %s\n", termsafe.EscapeLine(m.Name))
@@ -160,6 +177,7 @@ func printDescription(program, digest string, desc external.Description) {
 		}
 		fmt.Printf("    needs:      %s\n", orNone(strings.Join(caps, ", ")))
 		fmt.Printf("    transports: %s\n", orNone(strings.Join(transports, ", ")))
+		fmt.Printf("    size:       %s\n", sizeLine(m.Name, m.Manifest.Size, chosen))
 		check := "not supported"
 		if m.Manifest.SupportsCheck {
 			check = "supported"
@@ -271,6 +289,9 @@ func runCollectionList(args []string) error {
 		// The account and time are whatever the list holds, and anyone who
 		// can write the list can write anything there.
 		fmt.Printf("%s  %s  approved by %s at %s\n", a.Program, a.Digest, termsafe.EscapeLine(a.ApprovedBy), termsafe.EscapeLine(a.ApprovedAt))
+		for _, method := range slices.Sorted(maps.Keys(a.Limits)) {
+			fmt.Printf("  size of %s: %s\n", termsafe.EscapeLine(method), sizeLine(method, a.Limits[method].Size, methodLimits{method: a.Limits[method]}))
+		}
 		if *describe {
 			fmt.Println("  " + describeProtocol(dir, a))
 		}

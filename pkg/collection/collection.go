@@ -260,6 +260,10 @@ func Register(d Descriptor) error {
 		return err
 	}
 
+	if err := checkSize(d); err != nil {
+		return err
+	}
+
 	if err := ValidateAlternatives(d.Name, d.Manifest); err != nil {
 		return err
 	}

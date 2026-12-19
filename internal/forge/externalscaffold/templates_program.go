@@ -219,6 +219,12 @@ func {{.FunctionName}}Descriptor() collection.Descriptor {
 			// only a later release has.
 			EngineVersion: {{quote .EngineConstraint}},
 {{- end}}
+			// Size is how much the program may use while it runs this
+			// method: S is 256 MiB of private memory a process, 32
+			// threads and processes, and files up to 64 MiB. Raise it to
+			// M or L when the method needs more; the person approving the
+			// build sees it and may choose another.
+			Size:                 collection.SizeSmall,
 			Status:               collection.StatusImplemented,
 			// Not reversible, because there is nothing to reverse: the
 			// body only reads. collection.Register requires Notes whenever

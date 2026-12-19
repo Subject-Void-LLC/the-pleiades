@@ -739,10 +739,13 @@ var Root = Command{
 					Flags: []Flag{
 						{Name: "digest", Type: "string", Default: "", Doc: "approve this build (sha256:<hex>) without inspecting the program, for an image build or a rolling upgrade"},
 						{Name: "yes", Type: "bool", Default: "false", Doc: "answer yes to both questions, still showing what the program provides"},
+						{Name: "size", Type: "key=value", Default: "", Doc: "run a method at another size than it declares, as <method>=S, M or L (repeatable)"},
+						{Name: "limits", Type: "key=value", Default: "", Doc: "run a method at size XL with these limits, as <method>=memory=16GiB,threads=256,file=8GiB (repeatable)"},
 					},
 					Examples: []string{
 						"pleiades collection approve note",
 						"pleiades collection approve note --digest sha256:<64 hex digits>",
+						"pleiades collection approve search --size search.query=L",
 					},
 				},
 				{

@@ -1188,6 +1188,53 @@ directory, and checked every time:
   `core_pattern` (Linux 6.16 and later) still receives the threads' registers, though no
   memory. A confined program cannot change either setting; if The Pleiades runs as root,
   a program could raise the limit again, and the filter would still hold.
+- **Each method has a size.** A method declares how much its program may use while it
+  runs, as `Manifest.Size`: `S` (the default), `M`, `L` or `XL`. The program is held
+  to its size's limits, set hard as the last thing before it starts. It runs without
+  `CAP_SYS_RESOURCE`, even when The Pleiades runs as root, so it cannot raise them:
+
+  | Size | Private memory, each process | Threads and processes | Largest file | `GOMAXPROCS` |
+  |---|---|---|---|---|
+  | `S` | 256 MiB | 32 | 64 MiB | 4 |
+  | `M` | 2 GiB | 64 | 512 MiB | 8 |
+  | `L` | 8 GiB | 128 | 4 GiB | 16 |
+  | `XL` | set at approval | set at approval | set at approval | threads / 8 |
+
+  A program built with `pkg/external` that does nothing holds about 76 MiB in 5 to 7
+  threads, so most methods fit `S`; a search over a large index in memory is `M`. Each
+  thread a C library starts reserves its stack (8 MiB by default) as private memory, so a
+  program that starts C threads reaches its memory limit sooner. A program describes
+  itself at `L`, since what it maps as it starts may be more than its methods need.
+
+  `pleiades collection approve` shows each method's size, and the person approving
+  chooses another with `--size <method>=L`, or gives `XL` its numbers with
+  `--limits <method>=memory=16GiB,threads=256,file=8GiB`. A method declared `XL` does
+  not run until that is done. The choice is part of the approval, so it binds that build
+  alone; approving the build again with new flags changes it from the next call, and
+  without them keeps it. `pleiades collection list` shows it. An approval list that
+  chooses a size is written as version 2 of its format, which a release before this one
+  refuses whole; a list that chooses none stays version 1.
+
+  A program that reaches a limit fails its task, and the error names the limit it most
+  likely reached. Memory or threads end it. A file past the limit ends a program with
+  `SIGXFSZ`, except one built with Go, which ignores the signal and whose write fails
+  with `EFBIG` (`file too large`) instead. The filter refuses the ways to memory the
+  limit does not count: `memfd_create`, `memfd_secret`, System V shared memory and
+  message queues, anonymous shared mappings, and mappings that grow down.
+
+  What the limits do not cover:
+  - **Memory is limited per process,** so a program that starts several processes may
+    hold up to its memory limit in each.
+  - **Threads and processes are limited only where The Pleiades can start the program in
+    a user namespace of its own** (Linux 5.14 or later, `user.max_user_namespaces` above
+    0, and no security module or container forbidding it), and never when The Pleiades
+    runs as root, since the kernel holds root to no thread limit; in those cases loading
+    warns, and the other limits still hold.
+  - **The scratch directory is limited only file by file.** Where `/tmp` is a `tmpfs`,
+    its files are memory, outside the limit.
+  - **Kernel memory** a program causes (pipe and socket buffers, open files) is not
+    counted.
+  - **A kernel booted with `ignore_rlimit_data`** does not hold the memory limit.
 - **Refused when it cannot be set.** If the launcher cannot write its own `/proc` entries
   (the `pleiades` executable is not readable by the user running it, or `/proc` is
   mounted read-only), every call fails saying so rather than run a program that could

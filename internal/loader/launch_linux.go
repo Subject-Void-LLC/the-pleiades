@@ -58,8 +58,18 @@ func launch(arg string) error {
 	if err := prepareProgram(); err != nil {
 		return err
 	}
+	if err := dropRaise(); err != nil {
+		return err
+	}
 	if err := restrictThread(spec.confineRules(), spec.ABI); err != nil {
 		return err
+	}
+	// Last, since this process may already hold more memory than the program
+	// is allowed, and must not need any after it.
+	if spec.Limits.Memory > 0 {
+		if err := applyLimits(spec.Limits, spec.Counted); err != nil {
+			return err
+		}
 	}
 	// #nosec G204 -- the path and words the loader built from a program it
 	// vetted (newCommand), handed over by the process that started this one.
@@ -85,8 +95,8 @@ func launch(arg string) error {
 // filter to clear, and that is not an error.
 //
 // Each is set before the thread is confined, while /proc is still open to it,
-// so a confined program cannot write them back; only a program running with
-// CAP_SYS_RESOURCE could raise the limit again, and the filter would still hold.
+// so a confined program cannot write them back, and the program cannot raise
+// the limit again, since it runs without CAP_SYS_RESOURCE (dropRaise).
 // A failure stops the call rather than run a program that could dump.
 func keepFromCoreAndFirstToGo() error {
 	if err := writeProcSelf("oom_score_adj", "1000"); err != nil {
@@ -100,6 +110,48 @@ func keepFromCoreAndFirstToGo() error {
 	}
 	return nil
 }
+
+// dropResourceCapability leaves this thread, and so the program it becomes,
+// without CAP_SYS_RESOURCE, the capability that raises a hard limit. Lowering
+// a limit needs nothing, and is no way out of one.
+//
+// The thread gives it up from what it is permitted, may use and hands on,
+// and the ambient set. It is dropped from the bounding set too, so executing
+// the program cannot grant it to a root user again; that needs CAP_SETPCAP,
+// and a thread without it, refused, also cannot gain CAP_SYS_RESOURCE by
+// executing anything, since no_new_privs (restrictThread) keeps an exec from
+// adding to what the thread is permitted. Inside a user namespace of the
+// launcher's own (the counted case) the thread holds every capability, but
+// only for that namespace, where none raises a limit; it drops it all the
+// same.
+func dropResourceCapability() error {
+	if err := unix.Prctl(unix.PR_CAPBSET_DROP, unix.CAP_SYS_RESOURCE, 0, 0, 0); err != nil && !errors.Is(err, unix.EPERM) {
+		return fmt.Errorf("failed to drop CAP_SYS_RESOURCE from the program's bounding set: %w", err)
+	}
+	if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_LOWER, unix.CAP_SYS_RESOURCE, 0, 0); err != nil {
+		return fmt.Errorf("failed to drop CAP_SYS_RESOURCE from the program's ambient capabilities: %w", err)
+	}
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	if err := unix.Capget(&header, &data[0]); err != nil {
+		return fmt.Errorf("failed to read the program's capabilities: %w", err)
+	}
+	const bit = uint32(1) << unix.CAP_SYS_RESOURCE // under 32, so in the first word
+	if (data[0].Effective|data[0].Permitted|data[0].Inheritable)&bit == 0 {
+		return nil
+	}
+	data[0].Effective &^= bit
+	data[0].Permitted &^= bit
+	data[0].Inheritable &^= bit
+	if err := unix.Capset(&header, &data[0]); err != nil {
+		return fmt.Errorf("failed to drop CAP_SYS_RESOURCE from the program: %w", err)
+	}
+	return nil
+}
+
+// dropRaise is dropResourceCapability, a variable so a test that runs launch
+// inside the test binary keeps the test process as it was.
+var dropRaise = dropResourceCapability
 
 // prepareProgram is keepFromCoreAndFirstToGo, a variable so a test that runs
 // launch inside the test binary keeps the test process as it was.
@@ -149,7 +201,7 @@ func closeOnExecFrom(first uint) error {
 // handing it extra (the response channel, or nil, and the program's file), and
 // waits until it has become the program. A launcher that could not is reaped
 // and its reason returned.
-func startLauncher(w *warden, arg string, extra []*os.File) (*exec.Cmd, error) {
+func startLauncher(w *warden, arg string, extra []*os.File, counted bool) (*exec.Cmd, error) {
 	read, write, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -159,7 +211,11 @@ func startLauncher(w *warden, arg string, extra []*os.File) (*exec.Cmd, error) {
 	cmd.Args = []string{launcherName, arg}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.ExtraFiles = append(extra[:len(extra):len(extra)], write)
-	err = w.do(cmd.Start)
+	start := cmd.Start
+	if counted {
+		start = func() error { return startCounted(cmd) }
+	}
+	err = w.do(start)
 	_ = write.Close()
 	if err != nil {
 		return nil, err

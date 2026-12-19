@@ -15,12 +15,17 @@ import (
 // directory. It starts with "." so Load never mistakes it for a program.
 const ApprovalFile = ".pleiades-approvals.json"
 
-// approvalVersion is the only version of the approval list's format this
-// build reads. Phase 43's registry lockfile is meant to grow out of this
-// file, adding fields (an OCI reference per entry); an added optional
-// field keeps the version, and anything an older reader could not
-// survive changes it.
-const approvalVersion = 1
+// approvalVersion is the newest version of the approval list's format, which
+// this build writes when the list chooses a size (writeApprovals). Phase 43's registry lockfile is meant to grow out of this file,
+// adding fields (an OCI reference per entry); an added optional field keeps
+// the version, and anything an older reader could not survive changes it.
+// Version 2 added Limits: a reader of version 1 would run a program with
+// none of them, so it must refuse the list rather than skip the field.
+const approvalVersion = 2
+
+// readableVersions is every version this build reads. A version 1 list is
+// read as approving each method at its declared size.
+var readableVersions = []int{1, 2}
 
 // maxApprovalFile bounds how much of the approval list is read. A real
 // one holds a line or two per program.
@@ -48,6 +53,12 @@ type Approval struct {
 
 	// ApprovedAt is when, in RFC 3339, UTC.
 	ApprovedAt string `json:"approved_at"`
+
+	// Limits is the size the person approving chose for each method, by
+	// its name, where it differs from the size the method declares, or the
+	// method declares XL. A method it does not name runs at its declared
+	// size.
+	Limits map[string]Limits `json:"limits,omitempty"`
 }
 
 // approvalList is the file's whole content.
@@ -72,6 +83,11 @@ func (a Approval) validate() error {
 	}
 	if _, err := time.Parse(time.RFC3339, a.ApprovedAt); err != nil {
 		return fmt.Errorf("the approval of %q (%s) has an unreadable time %q", a.Program, a.Digest, a.ApprovedAt)
+	}
+	for method, l := range a.Limits {
+		if err := l.validate(); err != nil {
+			return fmt.Errorf("the approval of %q (%s) gives method %q %w", a.Program, a.Digest, method, err)
+		}
 	}
 	return nil
 }

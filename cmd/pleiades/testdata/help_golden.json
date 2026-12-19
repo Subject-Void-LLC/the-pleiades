@@ -117,7 +117,7 @@
   "collection approve --help": {
     "code": 0,
     "stdout": "",
-    "stderr": "usage: pleiades collection approve \u003cprogram\u003e [--digest sha256:\u003chex\u003e] [--yes]\n"
+    "stderr": "usage: pleiades collection approve \u003cprogram\u003e [--digest sha256:\u003chex\u003e] [--yes] [--size \u003cmethod\u003e=S|M|L ...] [--limits \u003cmethod\u003e=memory=\u003cbytes\u003e,threads=\u003ccount\u003e,file=\u003cbytes\u003e ...]\n"
   },
   "collection revoke -h": {
     "code": 0,
