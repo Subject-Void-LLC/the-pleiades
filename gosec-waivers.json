@@ -264,6 +264,12 @@
       "line": "151",
       "rule_id": "G402",
       "reason": "A test gNMI server, never linked into a binary (it lives in a *test package that only _test.go files import). Options.TLS12 caps it at TLS 1.2 so pkg/gnmi's tests can prove that a refused client certificate is read as a refusal on TLS 1.2 (the alert inside the handshake) as well as on TLS 1.3 (the alert after it, which gRPC's preface can lose to a reset). MinVersion is TLS 1.2 in the same struct, so the cap leaves exactly one version and nothing older can be negotiated. Without the cap the TLS 1.2 case could not be tested at all. Reviewed 2026-11-16 (fix/gnmi-client-cert-and-target). Keyed on an exact line: if it moves, re-review it rather than renumbering on faith."
+    },
+    {
+      "file": "tools/testgate/session.go",
+      "line": "61",
+      "rule_id": "G702",
+      "reason": "Owned by tools/testgate's -exec child mode, added 2026-12-19 for the nightly reaper failures (issue 241). tools/testgate is a developer and CI command under tools/: package main, never linked into any cmd/ composition root, never reachable from a network path, and never packaged, the boundary tools/sweep's G702 waivers rest on. The traced value is os.Args: go test runs this executable as -exec with the test binary it has just built and that binary's own flags, which is the whole purpose of the mode, and it runs with exactly the privilege of the go test that started it. os/exec passes argv directly and never through a shell, so no argument becomes syntax. The same line carries a #nosec G204 for the pattern matcher; this entry is the taint analyser's report of it. Re-review if the mode is ever reached other than as go test's -exec."
     }
   ],
   "skips": [
