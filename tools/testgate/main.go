@@ -76,6 +76,9 @@ const goTestTimeout = "30m"
 const flakyPackagesPath = "flaky-packages.json"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == execChild {
+		os.Exit(runTestBinary(os.Args[2:]))
+	}
 	var o options
 	flag.BoolVar(&o.integration, "integration", false, "run with -tags integration -count=1, matching the Makefile's test-integration target")
 	flag.BoolVar(&o.full, "full", false, "the one pass: -race, -tags integration, -cover and -count=1")
@@ -238,6 +241,15 @@ func run(o options) (err error) {
 	}
 	args := o.goTestArgs()
 	label := fmt.Sprintf("testgate %s", strings.Join(args, " "))
+	// After the label, which names the run's mode; -exec changes only which
+	// process starts each test binary (session.go).
+	x, err := sessionExec()
+	if err != nil {
+		return err
+	}
+	if x != "" {
+		args = append(args, "-exec", x)
+	}
 	if o.shard != "" {
 		label += fmt.Sprintf(", shard %s (%d packages)", o.shard, len(packages))
 	}
